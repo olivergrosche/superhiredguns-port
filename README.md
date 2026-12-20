@@ -15,12 +15,12 @@ SuperHiredGuns makes every one of these windows a free 3D view. Same places, sam
 
 <table>
 <tr><td><b>A real 3D view</b></td><td>Walk, look and aim freely, with mouse and keyboard, controller or fingers. One large view, four equal ones as on the Amiga, or full screen.</td></tr>
-<tr><td><b>Co-op for four</b></td><td>On one machine or over the home network, in any mix of Windows, Linux, Mac and Android.</td></tr>
+<tr><td><b>Co-op for four</b></td><td>On one machine or over the home network, in any mix of Windows, Linux, Mac and Android. Plug in a controller in the middle of a mission and take over a free character.</td></tr>
 <tr><td><b>The whole game</b></td><td>Campaign, short action games and training, all 41 maps, saved games at any point.</td></tr>
 <tr><td><b>A team that thinks</b></td><td>Companions follow, defend and heal themselves, and take your orders.</td></tr>
 <tr><td><b>Checked against the original</b></td><td>Monsters, explosions, powers and sound ran side by side with the original program, step by step: no difference.</td></tr>
 <tr><td><b>The sound of the Amiga</b></td><td>A model of its sound chip plays the original music and effects, as an Amiga 500 or 1200.</td></tr>
-<tr><td><b>Light, water, particles</b></td><td>Modern effects on the old graphics. You can switch them off.</td></tr>
+<tr><td><b>Light, water, particles</b></td><td>Modern effects on the old graphics. You can switch them off, and on slow graphics chips the picture gets a little coarser by itself to stay smooth.</td></tr>
 <tr><td><b>English and German</b></td><td>Change at any time, the original texts too.</td></tr>
 </table>
 
