@@ -1,0 +1,98 @@
+karte 20
+# the bridges, behind six switches that only wake monsters
+1 geh 14,6,11
+1 geh 14,8,11
+1 geh 18,10,13
+1 geh 17,10,13
+1 geh 16,10,13
+1 geh 15,10,13
+1 geh 14,10,13
+1 geh 13,10,13
+1 geh 12,10,13
+1 nimm 9,8,13
+1 geh 13,10,13
+1 geh 14,10,13
+1 geh 15,10,13
+1 geh 16,10,13
+1 geh 17,10,13
+1 geh 18,10,13
+1 geh 19,10,13
+1 geh 14,6,11
+1 geh 14,5,11
+# three keys 75
+1 geh 19,10,11
+1 fahr 19,10,11 N 9
+1 geh 19,9,9
+1 nimm 16,9,9
+1 geh 19,10,9
+1 fahr 19,10,9 N 11
+1 geh 19,11,11
+1 geh 9,11,11
+1 fahr 9,11,11 N 9
+1 geh 9,10,9
+1 nimm 12,9,9
+1 geh 9,11,9
+1 fahr 9,11,9 N 11
+1 geh 9,10,11
+1 geh 16,21,13
+1 geh 17,21,13
+1 geh 20,20,13
+1 geh 19,20,13
+1 nimm 20,18,13
+1 geh 21,18,13
+1 drueck 21,18,13 N
+1 geh 20,18,13
+# down for key 74: the door opens for a moment only
+1 drueck 4,18,11 W
+1 drueck 2,21,11 S
+1 geh 1,21,10
+1 fahr 1,21,10 N 5
+1 geh 1,20,5
+1 geh 9,13,5
+1 fahr 9,13,5 N 3
+1 geh 9,12,3
+1 drueck 11,10,3 N
+1 drueck 11,10,3 N
+1 geh 9,8,3
+1 nimm 9,7,3
+1 geh 9,10,3
+1 drueck 15,15,3 O
+1 drueck 15,15,3 O
+1 geh 18,12,3
+# up the long stairs, out through the door that only opens from inside
+1 drueck 18,20,11 W
+1 geh 15,18,11
+# the three doors one after the other
+1 drueck 2,5,11 N
+1 drueck 2,4,11 N
+1 drueck 2,3,11 N
+1 geh 1,1,11
+1 drueck 1,1,11 W
+1 fahr 1,1,11 N 13
+1 geh 2,1,13
+1 geh 19,12,15
+# the last room: one of the three bridges is needed at the very end
+# make room: the second block of the row goes out of the way
+1 zieh 14,9,15 S 1
+1 schieb 15,9,15 W 2
+# six blocks of the row fill three cells, two on top of each other in each
+1 schieb 14,8,15 W 1
+1 zieh 14,8,15 W 1
+1 schieb 15,8,15 W 2
+1 zieh 15,8,15 W 1
+1 schieb 16,8,15 W 4
+1 zieh 16,8,15 W 1
+1 schieb 17,8,15 W 5
+1 zieh 17,8,15 W 1
+1 schieb 18,8,15 W 7
+1 zieh 18,8,15 W 1
+1 schieb 19,8,15 W 8
+# over it to the buttons: three pieces of the footbridge
+1 geh 10,4,15
+1 drueck 9,3,15 W
+1 drueck 9,1,15 W
+1 drueck 9,1,15 N
+1 geh 14,2,15
+1 bruecke 19,2,15 O
+1 geh 20,2,15
+1 geh 21,2,15

@@ -1,0 +1,40 @@
+karte 19
+1 drueck 15,3,11 W
+1 geh 10,6,11
+1 geh 9,6,11
+1 geh 4,4,8
+# one block out of the store, to the small lift
+1 zieh 3,5,8 N 1
+1 schieb 2,5,8 O 1
+1 zieh 2,5,8 N 1
+1 schieb 2,6,8 N 1
+1 zieh 3,4,8 O 6
+1 zieh 8,5,8 S 1
+1 zieh 8,6,8 S 1
+# up; get off at the moment the lift turns back, so that it goes down empty
+1 fahr 8,7,8 N 9
+1 zehntel 8,7,9 N 12
+1 geh 9,7,9
+1 warte 9,7,9 N 2
+2 geh 10,6,11
+2 geh 9,6,11
+2 schieb 8,5,8 S 1
+1 zieh 9,7,9 O 1
+# out of the way
+1 geh 11,7,8
+1 geh 11,6,1
+1 warte 11,6,1 N 2
+2 geh 8,7,8
+2 fahr 8,7,8 N 9
+2 schieb 8,7,9 O 2
+2 geh 13,7,9
+2 geh 14,7,9
+2 fahr 14,7,9 N 8
+2 nimm 17,5,8
+2 geh 17,8,8
+2 drueck 17,8,8 S
+2 fahr 17,8,8 N 11
+2 geh 16,8,11
+2 drueck 16,8,11 N
+2 drueck 19,6,11 S
+2 geh 20,8,11

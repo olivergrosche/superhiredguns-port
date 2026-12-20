@@ -1,0 +1,60 @@
+karte 15
+# level 8, in front of the four teleporters (the way there: loeser)
+1 setze 1,3,8
+2 setze 5,3,8
+3 setze 1,1,8
+4 setze 5,1,8
+1 geh 2,3,8
+2 geh 4,3,8
+3 geh 2,1,8
+4 geh 4,1,8
+# west and east: two blocks each into the gap beside the middle
+1 schieb 4,9,12 O 1
+1 schieb 5,9,12 O 1
+2 schieb 12,9,12 W 1
+2 schieb 11,9,12 W 1
+# north: one that is in the way, then five out of the room, down the middle
+3 schieb 8,5,12 S 1
+3 zieh 9,2,12 W 2
+3 schieb 8,1,12 S 5
+3 zieh 9,3,12 W 2
+3 schieb 8,2,12 S 5
+3 zieh 9,1,12 W 2
+3 zieh 8,2,12 S 1
+3 schieb 8,1,12 S 6
+3 zieh 7,2,12 O 2
+3 schieb 8,1,12 S 7
+3 zieh 7,3,12 O 2
+3 schieb 8,2,12 S 6
+# the middle is closed, all three sides are connected: now south, towards the lift. One from the east
+2 zieh 15,8,12 S 2
+2 zieh 14,9,12 W 7
+3 schieb 8,8,12 S 1
+# two more from the east: one person pulls it out of the room, another one along the corridor, a third one pushes it south
+1 zieh 14,8,12 S 2
+2 zieh 13,9,12 W 6
+3 schieb 8,8,12 S 1
+1 zieh 14,8,12 S 2
+2 zieh 13,9,12 W 6
+3 schieb 8,8,12 S 2
+# the last one from the west
+2 geh 1,9,12
+2 zieh 2,2,12 W 1
+2 schieb 3,2,12 W 1
+2 schieb 1,1,12 S 7
+1 zieh 2,9,12 O 7
+3 schieb 8,8,12 S 2
+# up with the lift, over to the other one, down and out
+1 geh 8,12,12
+1 drueck 8,12,12 S
+1 fahr 8,12,12 N 17
+1 geh 8,13,17
+1 geh 8,15,17
+1 geh 14,14,17
+1 geh 14,13,17
+1 warte 14,13,17 N 3
+1 drueck 14,13,17 W
+1 geh 14,12,16
+1 fahr 14,12,17 N 10
+1 geh 14,11,10
+1 geh 15,9,10

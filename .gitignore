@@ -1,0 +1,19 @@
+# the game and everything made from it
+/orig/
+/bin/
+/out/
+daten/
+daten.neu/
+# signing key
+/port/android/keystore/
+*.keystore
+*.jks
+# builds
+/port/build-win/
+/port/android/out/
+/port/src/shaders.h
+*.exe
+*.apk
+*.o
+*.sav
+__pycache__/

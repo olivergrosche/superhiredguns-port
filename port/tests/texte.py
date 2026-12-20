@@ -1,0 +1,41 @@
+"""Are all texts of the port there in both languages?  python tests/texte.py
+Every text in the sources that looks like one for the player must stand in src/text.c; nothing in there may be left over, twice, or have other places for numbers than its partner."""
+import re, os, sys
+R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+LIT = r'"((?:[^"\\]|\\.)*)"'
+t = open(R + '/src/text.c', encoding='utf-8').read(); t = t[t.index('TEXT[] = {'):t.index('const char *tr(')]
+pairs = re.findall(r'\{\s*' + LIT + r',\s*' + LIT + r'\s*\}', t); de = [a for a, _ in pairs]; bad = 0
+def fail(*a):
+    global bad
+    bad += 1; print(*a)
+for d in sorted({x for x in de if de.count(x) > 1}): fail('doppelt:', d)
+places = lambda s: re.findall(r'%[-+0-9.]*[a-z]', s)
+D = dict(pairs)
+for a, b in pairs:
+    if places(a) != places(b): fail('andere Platzhalter:', a, '|', b)
+    if a.count('\\t') != b.count('\\t'): fail('andere Spalten:', a, '|', b)
+    if re.search('[äöüÄÖÜß]', b): fail('Umlaut im Englischen:', b)
+    if D.get(b, b) != b: fail('englischer Text ist zugleich ein deutscher mit anderer Bedeutung:', b)
+for a, b in re.findall(r'\{\s*' + LIT + r',\s*' + LIT + r'\s*\}', t[t.index('buttons for the fingers'):t.index('---- help')]):
+    if max(len(a), len(b)) > 8: fail('zu lang fuer eine Fingertaste:', a, '|', b)
+for a, b in re.findall(r'\{\s*' + LIT + r',\s*' + LIT + r'\s*\}', t[t.index('first start under Android'):]):
+    if max(len(a), len(b)) > 49: fail('zu lang fuer die Startseite:', a, '|', b)
+src = ''
+for f in ('front.c', 'main.c', 'orders.c', 'items.c', 'touch.c', 'win.c', 'world.c', 'data.c', 'gfx.c', 'sound.c', '../android/src/android.c'):
+    s = open(R + '/src/' + f, encoding='utf-8').read()
+    if f == 'main.c':                                            # without the self tests
+        a = s.index('/* ---------------------------------------------------------------- self test with a virtual controller */'); s = s[:a] + s[s.index('int pick_files(const char *title'):]
+        s = '\n'.join(z for z in s.split('\n') if 'printf(stderr' not in z and 'ARG("--shot")' not in z and 'TRY[]' not in z)
+    if f == 'world.c': s = s[:s.index('#ifdef WORLDTEST')]
+    if f == 'items.c': s = s[:s.index('bool items_test')] if 'bool items_test' in s else s
+    s = re.sub(r'/\*.*?\*/', ' ', s, flags=re.S); s = re.sub(r'^\s*#\s*include.*$', '', s, flags=re.M); s = '\n'.join(z for z in s.split('\n') if not re.search(r'\bLOG\(|method\("|#version|(?<![ns])printf\(|prog\(&|strcmp\(av', z))
+    src += s
+lits = set(re.findall(LIT, src))
+for d in de:
+    if d not in lits: fail('unbenutzt:', d)
+OK = re.compile(r'^(?:[A-Za-z]+/.*|.*\.(?:dat|ger|eng|pic|sav|gfx|map|font|neu|cpr|txt|zip)|[^A-Za-zäöüÄÖÜ]*|(?:[^A-Za-zäöüÄÖÜ]*%[-+0-9.]*l*[a-zX])+[^A-Za-zäöüÄÖÜ]*|P%d|[ABXY]|rb|wb|[rw]|--.*|u[A-Z]\w*(?:\[%d\])?|[äöüÄÖÜ]|/storage.*|%s(?:daten|spielstaende|\.alt%ld)|%dx%d|%d x %s|OpenGL %s: %\.200s|modus .*| ?taste .*|egl.*|\s*(?:\\[rn])+)$')
+SAME = {'Super', 'SuperHiredGuns', 'SUPERHIREDGUNS', 'WER1', 'Nano', 'START', 'START:', 'PAUSE:', 'F1', 'Space', 'English', 'Deutsch', 'SPRACHE: DEUTSCH', 'LANGUAGE: ENGLISH', 'LB  RB', 'X SHOTS', 'RNC\\1', 'ES 3', 'Framebuffer %d', 'HGW2', 'Hired Guns', 'IDAT', 'IEND', 'IHDR', 'SDL_AUDIODRIVER', 'SDL_WINDOW_ACTIVATE_WHEN_SHOWN', '\\x89PNG\\r\\n\\x1a\\n', 'aaudio', 'de', 'dummy', 'figure checksum %02x', 'gl', 'hiredguns', 'libGLESv3.so', 'mitte', 'rechts', 'permonitorv2', 'test_', 'BODY', 'VHDR', 'MMD0',
+        '%3d Felder, Ebenen %d-%d, angestossen %d, in der Wand %d', 'Figur %d kaputt: %.2f %.2f %.2f'}       # names of things and messages of tests
+for x in sorted(lits - set(de) - SAME):
+    if not OK.match(x): fail('ohne englischen Text:', x)
+print(len(pairs), 'Texte,', bad, 'Fehler'); sys.exit(bad > 0)

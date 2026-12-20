@@ -1,0 +1,34 @@
+karte 14
+# two people go in; the first one takes key 72 along
+1 schieb 6,6,13 O 1
+1 nimm 10,5,12
+1 schieb 11,13,12 O 3
+1 geh 14,12,12
+2 geh 14,13,12
+# the second one pulls the block back: it is the bridge for the first one, who goes round above
+2 zieh 14,13,12 W 3
+1 geh 12,7,13
+1 geh 12,8,13
+1 geh 12,9,13
+1 geh 12,10,13
+1 geh 16,9,13
+1 geh 16,5,13
+1 schieb 12,9,16 N 1
+1 nimm 14,13,15
+1 geh 10,13,15
+1 drueck 8,9,13 N
+1 geh 6,6,13
+# outside again, with both keys
+1 drueck 19,8,13 O
+# the stack of blocks falls through the teleporter, one after the other: down the stairs with them until one can walk across
+1 drueck 11,19,10 S
+1 warte 11,19,10 N 6
+1 schieb 11,18,10 N 1
+1 warte 11,18,10 N 4
+1 schieb 11,18,10 N 1
+1 warte 11,18,10 N 4
+1 schieb 11,18,10 N 1
+1 warte 11,18,10 N 4
+1 schieb 11,18,10 N 3
+1 kisten 0,0,0
+1 geh 7,21,10

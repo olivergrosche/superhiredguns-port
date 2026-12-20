@@ -1,0 +1,33 @@
+karte 11
+# the keys 71 of the corner rooms are taken along at the start; the 73 lies between the two lifts
+1 geh 18,7,11
+1 geh 19,7,11
+1 geh 19,6,11
+1 geh 19,5,11
+1 geh 19,4,11
+1 geh 14,6,11
+1 steig 15,6,11
+1 steig 15,7,11
+1 nimm 16,7,11
+1 steig 15,7,11
+1 steig 15,6,11
+1 geh 14,6,11
+1 geh 18,5,11
+1 geh 18,6,11
+1 geh 18,7,11
+1 geh 18,8,11
+1 drueck 11,21,11 O
+1 geh 15,21,11
+2 tipp 14,21,11 S
+# half way up over the edge into the deep water: ring and way out are down there
+1 fahr 15,21,11 N 13
+1 geh 15,20,13
+1 drueck 11,19,1 S
+1 nimm 13,21,1
+1 geh 8,20,1
+1 geh 7,21,1
+1 tipp 7,21,1 S
+1 geh 8,21,1
+1 fahr 8,21,1 N 15
+1 geh 9,21,15
+1 geh 2,11,15
