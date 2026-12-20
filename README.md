@@ -70,6 +70,7 @@ The tests are part of the source. For the comparison the port even repeats bugs 
 <table>
 <tr><td><img src="screenshots/four-views.png" alt="Four views"></td><td><img src="screenshots/one-large.png" alt="One large view and three small ones"></td></tr>
 <tr><td><img src="screenshots/forest.png" alt="In the forest"></td><td><img src="screenshots/world-map.png" alt="The map of the campaign"></td></tr>
+<tr><td><img src="screenshots/only-one.png" alt="Full screen with only your own character, without the small views"></td><td><img src="screenshots/internet-code.png" alt="Who is playing? Player 1 has an internet code for the others"></td></tr>
 </table>
 
 ## You need the original game

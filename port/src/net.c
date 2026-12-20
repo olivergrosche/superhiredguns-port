@@ -79,6 +79,7 @@ size_t net_waiting(int i) { return i >= 0 && i < GUESTS && s_p[i].on ? s_p[i].no
 /* ---------------------------------------------------------------- finding each other */
 const char *net_address(void)                   /* the one that would be used to reach the world; no packet is sent for that */
 {
+    if (g_netlocal) return getenv("HG_ADRESSE") ? getenv("HG_ADRESSE") : "127.0.0.1";          /* tests stay on this machine; HG_ADRESSE: what pictures for the documentation show */
     static double last = -99; static char t[64];
     if (net_clock() - last < 5) return t;
     last = net_clock(); t[0] = 0;
