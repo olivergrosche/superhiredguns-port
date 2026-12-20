@@ -106,6 +106,8 @@ without one, just put the disk images next to the program. If that folder cannot
 macOS 11 or newer, Apple and Intel. Unpack the ZIP, put `SuperHiredGuns.app` where you like, start it and choose your files. The app is not notarised, so macOS refuses the first start; allow it under *System Settings*, *Privacy & Security*, *Open Anyway*.
 Game files, saved games and settings are in `~/Library/Application Support/SuperHiredGuns`.
 
+**To play together, the app must be allowed into your network.** macOS asks when you first open or look for a network game: choose *Allow*. If it did not ask, or you said no, switch SuperHiredGuns on under *System Settings*, *Privacy & Security*, *Local Network*.
+
 </details>
 <details>
 <summary><b>Android</b></summary>
@@ -121,7 +123,7 @@ Then everybody picks his or her own characters, wherever he or she sits. The map
 
 A mission that is already running can be opened too: pause, *Who plays whom?*, network. Whoever joins then gets a free character. Everybody keeps the character, with everything it carries, through the whole campaign. Saved games are kept on the first machine.
 
-Everybody needs the same version of the port and his or her own copy of the game. The first machine must let others in: say yes when its firewall asks (TCP and UDP port 28771). It is made for the network at home. Across the internet, TCP port 28771 would have to be forwarded to it in your router; this has not been tried yet. There is no password and no encryption, so only open your game to people you trust.
+Everybody needs the same version of the port and his or her own copy of the game. The first machine must let others in: say yes when its firewall asks (TCP and UDP port 28771). On a Mac, also allow the app to find devices in the local network, otherwise the machines never see each other. It is made for the network at home. Across the internet, TCP port 28771 would have to be forwarded to it in your router; this has not been tried yet. There is no password and no encryption, so only open your game to people you trust.
 
 ## Controls
 
@@ -159,6 +161,11 @@ Windows and Android are built in Git Bash under Windows.
 Comments in the code are English; names of test switches and some tools are German.
 
 </details>
+
+## How it was made
+
+Made by olivergrosche with **Claude (Anthropic) as an AI assistant**: the reverse engineering, the code and the documentation were written
+largely by the AI, directed and play-tested by the owner. The first-person gun pictures were made with an image model, see [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## License
 

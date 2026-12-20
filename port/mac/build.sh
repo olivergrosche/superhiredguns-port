@@ -2,7 +2,7 @@
 # Mac build, to be run on a Mac with the Command Line Tools (xcode-select --install): mac/build.sh  -> build-mac/SuperHiredGuns.app, build-mac/hgtest-dev (tests)
 # SDL3=<folder with the source of SDL 3.4> (default ~/dev/sdl3); it is compiled once and linked in. ARCHS="arm64" builds faster for tests; default is for Apple and Intel.
 set -euo pipefail
-cd "$(dirname "$0")/.."; S="${SDL3:-$HOME/dev/sdl3}"; O=build-mac; ARCHS="${ARCHS:-arm64 x86_64}"; V="${VERSION:-0.14.2}"
+cd "$(dirname "$0")/.."; S="${SDL3:-$HOME/dev/sdl3}"; O=build-mac; ARCHS="${ARCHS:-arm64 x86_64}"; V="${VERSION:-0.14.3}"
 A=(); for a in $ARCHS; do A+=(-arch "$a"); done
 MIN=(-mmacosx-version-min=11.0); LIB="$O/sdl-${ARCHS// /-}/libSDL3.a"; export ZERO_AR_DATE=1
 if [ ! -f "$LIB" ]; then
@@ -38,7 +38,7 @@ cat > "$B/Contents/Info.plist" <<PL
 <key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>$V</string><key>CFBundleVersion</key><string>$V</string><key>CFBundleIconFile</key><string>app</string>
 <key>LSMinimumSystemVersion</key><string>11.0</string><key>LSApplicationCategoryType</key><string>public.app-category.action-games</string><key>NSHighResolutionCapable</key><true/><key>NSSupportsAutomaticGraphicsSwitching</key><true/>
 <key>CFBundleLocalizations</key><array><string>de</string><string>en</string></array><key>CFBundleDevelopmentRegion</key><string>en</string>
-<key>NSLocalNetworkUsageDescription</key><string>To play together with others in your network</string>
+<key>NSLocalNetworkUsageDescription</key><string>To play together with others in your network</string><key>NSBonjourServices</key><array><string>_superhiredguns._tcp</string></array>
 <key>NSBluetoothAlwaysUsageDescription</key><string>Controllers connected by Bluetooth</string>
 </dict></plist>
 PL

@@ -15,6 +15,7 @@ bool net_open(void);                            /* becomes host: lets others in 
 bool net_join(const char *addr);                /* becomes guest; goes on in net_next() */
 void net_close(void);
 void net_search(void);                          /* asks around in the local network, call it often */
+int  net_barred(void);                          /* the system does not let this program into the local network (macOS): number of the error, 0 = all is well */
 int  net_games(const NetGame **l);              /* who has answered lately */
 const char *net_note(void);                     /* what is going on, a text of the port in German ("" = nothing) */
 const char *net_address(void);                  /* of this machine in the local network */

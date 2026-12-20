@@ -828,7 +828,8 @@ static void netrow(int y)                                       /* the host: sha
     fill(s_w / 2 - 300, y, 600, 26, 0x1A1008, 220); box(s_w / 2 - 300, y, 600, 26, open ? 0x66CCFF : 0x604838); hot(s_w / 2 - 300, y, 600, 26, H_NET, 0);
     if (open) snprintf(r, sizeof r, tr("Im Netzwerk offen unter %s, verbunden: %d"), net_address(), net_guests()); else snprintf(r, sizeof r, "%s", tr("Auch Spieler von anderen Geräten hereinlassen"));
     mid(&s_low, r, s_w / 2, y + 5, open ? GOLD : BLUE, 256);
-    if (s_note <= 0) mid(&s_low, open ? "Dort: Neues Spiel starten, Im Netzwerk mitspielen." : *net_note() ? net_note() : "Weitere Spieler: mit einem Controller oder übers Netzwerk.", s_w / 2, y + 34, BLUE, 200);
+    if (s_note <= 0 && open && net_barred()) mid(&s_low, "macOS sperrt das Netzwerk: Datenschutz & Sicherheit, Lokales Netzwerk.", s_w / 2, y + 34, GOLD, 256);
+    else if (s_note <= 0) mid(&s_low, open ? "Dort: Neues Spiel starten, Im Netzwerk mitspielen." : *net_note() ? net_note() : "Weitere Spieler: mit einem Controller oder übers Netzwerk.", s_w / 2, y + 34, BLUE, 200);
 }
 static void joining(void)                                       /* everybody presses A once */
 {
@@ -1075,7 +1076,8 @@ void front_draw(const World *w, int W, int H, bool pad)
             fill(s_w / 2 - 290, y, 580, 26, on ? 0x6A4420 : 0x1A1008, 220); if (on) box(s_w / 2 - 290, y, 580, 26, 0xFFDFCC);
             put(&s_low, r, s_w / 2 - 280, y + 5, on ? WHITE : BLUE, 256); hot(s_w / 2 - 290, y, 580, 30, H_PICK, i);
         }
-        if (*net_note()) mid(&s_low, net_note(), s_w / 2, y0 + (c + 1) * 30 + 12, GOLD, 256);
+        if (net_barred()) { mid(&s_low, "macOS lässt das Spiel nicht ins Netzwerk: Systemeinstellungen,", s_w / 2, y0 + (c + 1) * 30 + 12, GOLD, 256); mid(&s_low, "Datenschutz & Sicherheit, Lokales Netzwerk, SuperHiredGuns einschalten.", s_w / 2, y0 + (c + 1) * 30 + 32, GOLD, 256); }
+        else if (*net_note()) mid(&s_low, net_note(), s_w / 2, y0 + (c + 1) * 30 + 12, GOLD, 256);
         else if (!c) mid(&s_low, "Im Heimnetz ist noch kein offenes Spiel zu sehen.", s_w / 2, y0 + (c + 1) * 30 + 12, BLUE, 256);
         snprintf(t, sizeof t, tr("%s: auswählen     %s: zurück"), OK, BACK);
         break; }

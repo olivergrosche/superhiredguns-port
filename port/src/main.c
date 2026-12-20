@@ -1285,6 +1285,8 @@ static bool nettest(Auto *a)
         if (f > 3600 && !in) { check(a, "ein Gast kommt", false); return false; }
         return !left || f < left + 30;
     }
+    if (getenv("HG_SUCHE") && !f) front_open(F_NET);
+    if (getenv("HG_SUCHE")) { const NetGame *g; net_search(); const int n = net_games(&g); if (f % 60 == 59) printf("   Suche: %d Spiele, gesperrt %d %s\n", n, net_barred(), n ? g[0].addr : ""); fflush(stdout); return f < atoi(getenv("HG_SUCHE")) * 60; }          /* only looks around */
     if (!f) check(a, "Verbindung begonnen", net_join(s_netaddr));
     if (s_nettest == 3) {                           /* --netzmit <address>: presses anything as long as the host is there, through all his missions */
         static const int AX_[4] = { SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_TRIGGERRIGHT }, BU[9] = { B(A), B(B), B(X), B(Y), B(LEFTSHOULDER), B(RIGHTSHOULDER), B(DPAD_UP), B(DPAD_DOWN), B(DPAD_RIGHT) };

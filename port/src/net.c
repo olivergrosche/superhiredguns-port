@@ -142,10 +142,36 @@ static Sock dgram(int port)
     if (bind(s, (struct sockaddr *)&a, sizeof a) != 0) { shut(s); return BAD; }
     return s;
 }
+#ifdef __APPLE__
+/* macOS lets a program into the local network only after the player has said yes. A look for a service by Bonjour makes the system ask. Until then, and after a no, a broadcast fails.
+ * Sockets from that time stay shut out even when the player allows it later, so new ones are made as long as it fails. */
+#include <dns_sd.h>
+#include <poll.h>
+static int s_barred;
+static void DNSSD_API heard(DNSServiceRef r, DNSServiceFlags f, uint32_t i, DNSServiceErrorType e, const char *n, const char *t, const char *d, void *c) { (void)r; (void)f; (void)i; (void)e; (void)n; (void)t; (void)d; (void)c; }
+static void permit(void)
+{
+    static DNSServiceRef ref; static double asked = -99, tried = -99; const double t = net_clock(); struct sockaddr_in a; char b[5];
+    if (g_netlocal) return;
+    if (t - tried > 1) {
+        const Sock s = dgram(0); tried = t; memset(&a, 0, sizeof a); a.sin_family = AF_INET; a.sin_port = htons((uint16_t)g_netport); a.sin_addr.s_addr = htonl(INADDR_BROADCAST); memcpy(b, MAGIC, 4); b[4] = '.';          /* nobody answers to this */
+        if (s != BAD) { const int was = s_barred; s_barred = sendto(s, b, 5, 0, (struct sockaddr *)&a, sizeof a) < 0 && !AGAIN ? errno : 0; shut(s);
+            if (was || s_barred) { if (s_ask != BAD) { shut(s_ask); s_ask = BAD; } if (s_mode == NET_HOST && s_udp != BAD) { shut(s_udp); s_udp = dgram(g_netport); } } }
+    }
+    if (ref && t - asked > 10) { DNSServiceRefDeallocate(ref); ref = NULL; }
+    if (!ref && t - asked > 10) { asked = t; if (DNSServiceBrowse(&ref, 0, 0, "_superhiredguns._tcp", NULL, heard, NULL) != kDNSServiceErr_NoError) ref = NULL; }
+    if (ref) { struct pollfd p = { DNSServiceRefSockFD(ref), POLLIN, 0 }; if (poll(&p, 1, 0) > 0 && DNSServiceProcessResult(ref) != kDNSServiceErr_NoError) { DNSServiceRefDeallocate(ref); ref = NULL; } }
+}
+int net_barred(void) { return s_barred; }
+#else
+static void permit(void) {}
+int net_barred(void) { return 0; }
+#endif
 void net_search(void)                           /* "SHGN?" to everybody, "SHGN!" + name from those who have a game open */
 {
     static double last = -9; char b[64]; struct sockaddr_in a; const double t = net_clock();
     if (!up()) return;
+    permit();
     if (s_ask == BAD) s_ask = dgram(0);
     if (s_ask == BAD) return;
     if (t - last > 1) {
@@ -234,7 +260,7 @@ static int readsome(Peer *p)                    /* -1 = the other side is gone *
 bool net_next(int *peer, int *type, const uint8_t **d, size_t *n)
 {
     if (s_mode == NET_OFF) return false;
-    if (s_mode == NET_HOST) { accept_all(); answer(); }
+    if (s_mode == NET_HOST) { permit(); accept_all(); answer(); }
     for (int i = 0; i < GUESTS; i++) {
         Peer *p = &s_p[i];
         if (!p->on) continue;
