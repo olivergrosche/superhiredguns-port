@@ -1,25 +1,76 @@
-# SuperHiredGuns
+<p align="center"><img src="screenshots/banner.webp" alt="SuperHiredGuns: a fight in the first person, a ball of fire flies past a walking droid"></p>
 
-An unofficial port of **Hired Guns** (DMA Design / Psygnosis, Amiga, 1993) for **Windows, Linux, macOS and Android**, with a real 3D view.
+<h3 align="center">Four mercenaries, four real 3D views: the Amiga classic of 1993, set free</h3>
 
-The original shows four characters at the same time, each in a window of its own, drawn from fixed pictures, one step and a quarter turn at a time. Here every one
-of these windows is a free 3D view: walk, look and aim as in a modern shooter, in the same places, with the same graphics, rules and sounds.
+<p align="center"><a href="https://github.com/olivergrosche/superhiredguns-port/releases/latest"><img src="screenshots/get-windows.png" width="170" alt="Download for Windows"></a> <a href="https://github.com/olivergrosche/superhiredguns-port/releases/latest"><img src="screenshots/get-linux.png" width="170" alt="Download for Linux"></a> <a href="https://github.com/olivergrosche/superhiredguns-port/releases/latest"><img src="screenshots/get-mac.png" width="170" alt="Download for Mac"></a> <a href="https://github.com/olivergrosche/superhiredguns-port/releases/latest"><img src="screenshots/get-android.png" width="170" alt="Download for Android"></a></p>
 
-![Full screen](screenshots/fight.png)
+<p align="center">Download the latest version. Free and open source. No game files are included: you need <a href="#you-need-the-original-game">your own copy of Hired Guns for the Amiga</a>.</p>
 
-| | |
-|---|---|
-| ![Four views](screenshots/four-views.png) | ![One large view](screenshots/one-large.png) |
-| ![Forest](screenshots/forest.png) | ![World map](screenshots/world-map.png) |
+**Hired Guns** (DMA Design / Psygnosis, 1993) showed four characters at once, each in a window of its own, drawn from fixed pictures, one step and one quarter turn at a time.
+SuperHiredGuns makes every one of these windows a free 3D view. Same places, same graphics, same rules, same sounds, but you walk, look and aim as in a modern shooter.
 
-* **The whole game:** campaign, short action games and training, all 41 maps, saved games at any point.
-* **One to four players**, on one machine or over the network, in any mix of Windows, Linux, Mac and Android. Controllers can be plugged in during a mission and take over a free character.
-* **Three layouts:** four equal views as on the Amiga, one large and three small ones, or full screen.
-* **Companions** that follow, defend and heal themselves, and take orders.
-* **The original rules.** Monsters, psionic powers, mines, sentries, explosions and crates were checked step by step against the original program running in a 68000 emulator.
-* **The original sound.** Music and effects go through a model of the Amiga's sound chip (Amiga 500 or 1200).
-* Guns in first person, light, water and particles. The modern effects can be switched off. On slow graphics chips the picture gets a little coarser by itself, until you choose the pixel size in the options.
-* English and German.
+<p align="center"><img src="screenshots/fight.webp" width="800" alt="Moving picture: fights in a forest, in a flooded hall and on a chequered floor"></p>
+
+## What you get
+
+<table>
+<tr><td><b>A real 3D view</b></td><td>Walk, look and aim freely, with mouse and keyboard, controller or fingers. One large view, four equal ones as on the Amiga, or full screen.</td></tr>
+<tr><td><b>Co-op for four</b></td><td>On one machine or over the home network, in any mix of Windows, Linux, Mac and Android.</td></tr>
+<tr><td><b>The whole game</b></td><td>Campaign, short action games and training, all 41 maps, saved games at any point.</td></tr>
+<tr><td><b>A team that thinks</b></td><td>Companions follow, defend and heal themselves, and take your orders.</td></tr>
+<tr><td><b>Checked against the original</b></td><td>Monsters, explosions, powers and sound ran side by side with the original program, step by step: no difference.</td></tr>
+<tr><td><b>The sound of the Amiga</b></td><td>A model of its sound chip plays the original music and effects, as an Amiga 500 or 1200.</td></tr>
+<tr><td><b>Light, water, particles</b></td><td>Modern effects on the old graphics. You can switch them off.</td></tr>
+<tr><td><b>English and German</b></td><td>Change at any time, the original texts too.</td></tr>
+</table>
+
+## Then and now
+
+Above, the drawing code of 1993 at work (without the sky, which the game painted separately). Below, the same spot in SuperHiredGuns, and from there you can simply walk on.
+
+<p align="center"><img src="screenshots/then-and-now.webp" alt="Three places, above drawn by the original program, below by SuperHiredGuns"></p>
+
+## Play it together
+
+Player 1 opens the network, the others join from their own machine or with a controller on the same one. Everybody picks his or her own mercenaries and keeps them, with everything they carry, through the whole campaign.
+
+<p align="center"><img src="screenshots/together.webp" alt="Four players on one PC screen; the same game with touch controls on a tablet and a phone"></p>
+
+<p align="center"><sub>Four players on a PC, and the touch controls on tablet and phone. The buttons can be moved to wherever your thumbs are.</sub></p>
+
+## Give orders
+
+In the original, a character nobody steers does not defend itself. Here your companions fight back, reload and heal on their own, and do what you tell them. Hold a button for the order wheel: go there, attack, collect, heal, hold your fire, stay, come to me.
+
+<p align="center"><img src="screenshots/orders.webp" width="800" alt="Moving picture: the order wheel sends a companion ahead, then the team attacks"></p>
+
+## All 25 guns, in your hands
+
+On the Amiga they were small pictures from the side. Now you hold them, from the sniper rifle to the flamethrower. And yes, the banana is loaded.
+
+<p align="center"><img src="screenshots/guns.webp" alt="All 25 guns of the game, each at the moment of a shot"></p>
+
+## How close is it to the original?
+
+It is a program of its own, written from scratch, not an emulator. To get the rules right, the original program runs in a 68000 emulator next to the new one, and both must come to the same result after every step:
+
+| Compared | Steps | Differences |
+|---|---:|:---:|
+| Monsters: moving, hunting, biting, fleeing, hatching | 6,985,939 states | **0** |
+| Fireballs | 207,861 | **0** |
+| Grenades, with everything they hit | 931 | **0** |
+| Sentries, mines, falls, psionic powers, pushing and pulling crates | 246 runs | **0** |
+| Music, all 11 tunes | 443,841 register values | **0** |
+| Sound effects | 192 | **0** |
+
+The tests are part of the source. For the comparison the port even repeats bugs of the original; in the game they are gone. What is different on purpose is listed [below](#what-differs-from-the-original).
+
+## More pictures
+
+<table>
+<tr><td><img src="screenshots/four-views.png" alt="Four views"></td><td><img src="screenshots/one-large.png" alt="One large view and three small ones"></td></tr>
+<tr><td><img src="screenshots/forest.png" alt="In the forest"></td><td><img src="screenshots/world-map.png" alt="The map of the campaign"></td></tr>
+</table>
 
 ## You need the original game
 
@@ -30,19 +81,40 @@ No game files are included. You need your own copy of **Hired Guns for the Amiga
 
 Only this version of 1993 has been tested, not the unfinished one for the CD32.
 
-**Windows:** unpack the ZIP into a folder of your own and start `SuperHiredGuns.exe`. It asks for your files once and copies them into the folder `daten` next to the program.
+## Install
+
+Get the package for your system from the [latest release](https://github.com/olivergrosche/superhiredguns-port/releases/latest).
+
+<details>
+<summary><b>Windows</b></summary>
+
+Unpack the ZIP into a folder of your own and start `SuperHiredGuns.exe`. It asks for your files once and copies them into the folder `daten` next to the program.
 Files that already lie next to the program are found without asking. Windows may warn at the first start, because the program is not signed (*More info*, *Run anyway*).
 Needs a graphics card with OpenGL 3.3.
 
-**Android** (8 or newer, 64 bit; tested on 16 and 17): install the APK and copy your files into `Download` or `Documents`. The app asks for access to your files, finds the game, and copies it once. You can take the access away again afterwards.
+</details>
+<details>
+<summary><b>Linux</b></summary>
 
-**Linux** (x86-64, glibc 2.34 or newer: Ubuntu 22.04, Debian 12, SteamOS 3 ...): unpack the archive into a folder of your own, start `SuperHiredGuns` and choose your files. The file dialog is the one of your desktop (portal or `zenity`);
+For x86-64 with glibc 2.34 or newer (Ubuntu 22.04, Debian 12, SteamOS 3 and others). Unpack the archive into a folder of your own, start `SuperHiredGuns` and choose your files. The file dialog is the one of your desktop (portal or `zenity`);
 without one, just put the disk images next to the program. If that folder cannot be written to, everything goes to `~/.local/share/SuperHiredGuns`.
 
-**macOS** (11 or newer, Apple and Intel): unpack the ZIP, put `SuperHiredGuns.app` where you like, start it and choose your files. The app is not notarised, so macOS refuses the first start; allow it under *System Settings*, *Privacy & Security*, *Open Anyway*.
+</details>
+<details>
+<summary><b>Mac</b></summary>
+
+macOS 11 or newer, Apple and Intel. Unpack the ZIP, put `SuperHiredGuns.app` where you like, start it and choose your files. The app is not notarised, so macOS refuses the first start; allow it under *System Settings*, *Privacy & Security*, *Open Anyway*.
 Game files, saved games and settings are in `~/Library/Application Support/SuperHiredGuns`.
 
-## Playing over the network
+</details>
+<details>
+<summary><b>Android</b></summary>
+
+Android 8 or newer, 64 bit; tested on 16 and 17. Install the APK and copy your files into `Download` or `Documents`. The app asks for access to your files, finds the game, and copies it once. You can take the access away again afterwards.
+
+</details>
+
+## Network game, step by step
 
 One machine computes the game. Player 1 starts a new game there, chooses how many are playing and opens the network on the page *Who is playing?* (Y on the controller, the space bar, or a tap). Further players sign on there with a controller on the same machine, or from their own machine with *Start a new game*, *Join a network game*; an open game in the local network appears in the list, or type the address of the first machine.
 Then everybody picks his or her own characters, wherever he or she sits. The map, the briefing and the results are shown on all screens; player 1 decides where to go.
@@ -73,7 +145,8 @@ Everything else is in the game: `F1`, or START and *Controls*. The touch buttons
 Free movement and free aiming; companions think for themselves; surfacing and climbing out of deep water; poison ends after a while. Your shots do not hurt your own team, unless you switch
 *Friendly fire* on. Monsters can be made easier in the options.
 
-## Building
+<details>
+<summary><b>Building it yourself</b></summary>
 
 Windows and Android are built in Git Bash under Windows.
 
@@ -84,6 +157,8 @@ Windows and Android are built in Git Bash under Windows.
 * `bash port/tests/build.sh`: comparison with the original code; needs [Musashi](https://github.com/kstenerud/Musashi) (`MUSASHI=<folder>`) and the installed game in `orig/hd`
 
 Comments in the code are English; names of test switches and some tools are German.
+
+</details>
 
 ## License
 
