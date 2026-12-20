@@ -2,7 +2,7 @@
 
 <h3 align="center">Four mercenaries, four real 3D views: the Amiga classic of 1993, set free</h3>
 
-<p align="center"><a href="https://github.com/olivergrosche/superhiredguns-port/releases/latest"><img src="screenshots/get-windows.png" width="170" alt="Download for Windows"></a> <a href="https://github.com/olivergrosche/superhiredguns-port/releases/latest"><img src="screenshots/get-linux.png" width="170" alt="Download for Linux"></a> <a href="https://github.com/olivergrosche/superhiredguns-port/releases/latest"><img src="screenshots/get-mac.png" width="170" alt="Download for Mac"></a> <a href="https://github.com/olivergrosche/superhiredguns-port/releases/latest"><img src="screenshots/get-android.png" width="170" alt="Download for Android"></a></p>
+<p align="center"><a href="https://github.com/olivergrosche/superhiredguns-port/releases/latest"><img src="screenshots/get-windows.png" width="132" alt="Download for Windows"></a> <a href="https://github.com/olivergrosche/superhiredguns-port/releases/latest"><img src="screenshots/get-linux.png" width="132" alt="Download for Linux"></a> <a href="https://github.com/olivergrosche/superhiredguns-port/releases/latest"><img src="screenshots/get-mac.png" width="132" alt="Download for Mac"></a> <a href="https://github.com/olivergrosche/superhiredguns-port/releases/latest"><img src="screenshots/get-android.png" width="132" alt="Download for Android"></a></p>
 
 <p align="center">Download the latest version. Free and open source. No game files are included: you need <a href="#you-need-the-original-game">your own copy of Hired Guns for the Amiga</a>.</p>
 
