@@ -34,7 +34,7 @@ Only this version of 1993 has been tested, not the unfinished one for the CD32.
 Files that already lie next to the program are found without asking. Windows may warn at the first start, because the program is not signed (*More info*, *Run anyway*).
 Needs a graphics card with OpenGL 3.3.
 
-**Android** (8 or newer, 64 bit; the package follows in one of the next releases, until then build it yourself, see below): install the APK and copy your files into `Download` or `Documents`. The app asks for access to your files, finds the game, and copies it once. You can take the access away again afterwards.
+**Android** (8 or newer, 64 bit; tested on 16 and 17): install the APK and copy your files into `Download` or `Documents`. The app asks for access to your files, finds the game, and copies it once. You can take the access away again afterwards.
 
 **Linux** (x86-64, glibc 2.34 or newer: Ubuntu 22.04, Debian 12, SteamOS 3 ...): unpack the archive into a folder of your own, start `SuperHiredGuns` and choose your files. The file dialog is the one of your desktop (portal or `zenity`);
 without one, just put the disk images next to the program. If that folder cannot be written to, everything goes to `~/.local/share/SuperHiredGuns`.

@@ -1052,7 +1052,8 @@ void front_draw(const World *w, int W, int H, bool pad)
         place(g_game.dest);
         if (s_pic.p) { panel(s_h - REPORT); coded(&s_low, s_rec + 260, 264, (s_w - 640) / 2, s_h - REPORT, 640, WHITE); }
         else { bars(100); fill(s_w / 2 - 320, cy - 80, 640, 140, 0x140C06, 225); box(s_w / 2 - 320, cy - 80, 640, 140, 0x9BCDDF); coded(&s_low, s_rec + 260, 264, (s_w - 640) / 2, cy - 64, 640, WHITE); }      /* short missions have no picture */
-        snprintf(t, sizeof t, tr("%s: Einsatz beginnen     %s: wer spielt wen     %s: zurück"), OK, pad ? "X" : tr("Rücktaste"), BACK);
+        if (g_touch && !pad) snprintf(t, sizeof t, tr("%s: Einsatz beginnen     %s: zurück"), OK, BACK);          /* fingers find "who plays whom" in the pause */
+        else snprintf(t, sizeof t, tr("%s: Einsatz beginnen     %s: wer spielt wen     %s: zurück"), OK, pad ? "X" : tr("Rücktaste"), BACK);
         break; }
     case F_PAUSE:
         mid(&s_low, "*** PAUSE ***", s_w / 2, cy - 196, GOLD, 256);

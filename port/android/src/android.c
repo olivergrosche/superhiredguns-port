@@ -368,8 +368,14 @@ static void page(const char *const *l, int n, int hot)
 {
     static uint32_t px[TW * TH]; static GLuint prog, tex; static EGLContext mine;
     for (int i = 0; i < TW * TH; i++) px[i] = 0xFF140C06u + (i / TW % 3 == 0 ? 0x00080402u : 0);
-    for (int i = 0; i < n; i++) for (int k = 0; tr(l[i])[k]; k++) {
-        int c = (unsigned char)tr(l[i])[k]; if (c >= 'a' && c <= 'z') c -= 32; if (c < 32 || c > 127) continue;
+    for (int i = 0; i < n; i++) for (int k = 0, u = 0; tr(l[i])[u]; k++, u++) {                          /* k = place in the line, u = byte */
+        const unsigned char *t = (const unsigned char *)tr(l[i]); int c = t[u];
+        if (c == 0xC3 && t[u + 1]) {                                  /* umlauts: the letter and two dots above it */
+            c = t[++u] & ~0x20; c = c == 0x84 ? 'A' : c == 0x96 ? 'O' : c == 0x9C ? 'U' : '?';
+            for (int d = 1; d < 4; d += 2) for (int q = 0; q < 4; q++) { const int x = 30 + k * 12 + d * 2 + (q & 1), y = 24 + i * 22 - 4 + (q >> 1); if (x < TW && y < TH) px[y * TW + x] = i == hot ? 0xFF9BFFC8u : 0xFFE0D8D0u; }
+        }
+        if (c >= 'a' && c <= 'z') c -= 32;
+        if (c < 32 || c > 127) continue;
         for (int r = 0; r < 7; r++) for (int b = 0; b < 5; b++) if (font5x7[c - 32][r] & (0x10 >> b)) for (int q = 0; q < 4; q++) { int x = 30 + k * 12 + b * 2 + (q & 1), y = 24 + i * 22 + r * 2 + (q >> 1); if (x < TW && y < TH) px[y * TW + x] = i == 0 ? 0xFF66CCFFu : i == hot ? 0xFF9BFFC8u : 0xFFE0D8D0u; }
     }
     if (!prog || mine != s_ctx) {
@@ -434,7 +440,7 @@ static bool takeover(void)                                        /* the game fi
         } else if (go) askread();
         had = may; go = false;
         const char *l[] = { "SUPERHIREDGUNS", "", "DIE APP BRAUCHT DEINE EIGENEN SPIELDATEIEN:", "DIE FÜNF DISKETTEN DES AMIGA-SPIELS (ADF)", "ODER DEN ORDNER DER INSTALLIERTEN FASSUNG,", "AUCH ALS ZIP-DATEI.", "",
-            "1. NACH DOWNLOAD ODER DOCUMENTS KOPIEREN.", may ? "2. TIPPEN ODER A: SUCHEN." : "2. TIPPEN ODER A: ZUGRIFF AUF ALLE DATEIEN", may ? "" : "   ERLAUBEN, DANN ZURUECK ZUR APP.", "", "SIE WERDEN EINMAL IN DIE APP KOPIERT.", "", msg };
+            "1. NACH DOWNLOAD ODER DOCUMENTS KOPIEREN.", may ? "2. TIPPEN ODER A: SUCHEN." : "2. TIPPEN ODER A: ZUGRIFF AUF ALLE DATEIEN", may ? "" : "   ERLAUBEN, DANN ZURÜCK ZUR APP.", "", "SIE WERDEN EINMAL IN DIE APP KOPIERT.", "", msg };
         page(l, 14, 13); pump(100);
         for (SDL_Event e; SDL_PollEvent(&e);) if (e.type == SDL_MOUSEBUTTONDOWN || (e.type == SDL_KEYDOWN && (e.key.keysym.sym == SDLK_RETURN || e.key.keysym.sym == SDLK_SPACE))) go = true; else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) return false;
         static bool was; bool a = false; for (int i = 0; i < 8; i++) a |= s_pad[i].used && s_pad[i].key[SDL_CONTROLLER_BUTTON_A]; if (a && !was) go = true; was = a;

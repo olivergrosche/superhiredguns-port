@@ -31,7 +31,7 @@ static const struct { const char *de, *en; } TEXT[] = {
     { "*** SYSTEMMELDUNG ***", "*** SYSTEM MESSAGE ***" }, { "Hier warst du schon, willst du weiter forschen?", "You have been here already, explore again?" },
     { "Ja, die Gegend erforschen.", "Yes, explore the location." }, { "Nein, nur hinbewegen.", "No, just move there." },
     { "Antippen: wählen, nochmals: hingehen   %s: Menü", "Tap: choose, tap again: go there   %s: menu" }, { "%s: hingehen   %s: Ort wählen   %s: speichern, Menü", "%s: go there   %s: choose a place   %s: save, menu" },
-    { "%s: Einsatz beginnen     %s: wer spielt wen     %s: zurück", "%s: start the mission     %s: who plays whom     %s: back" },
+    { "%s: Einsatz beginnen     %s: wer spielt wen     %s: zurück", "%s: start the mission     %s: who plays whom     %s: back" }, { "%s: Einsatz beginnen     %s: zurück", "%s: start the mission     %s: back" },
     { "*** PAUSE ***", "*** GAME PAUSED ***" }, { "Missionszeit abgelaufen.", "Mission time expired." },
     { "Tasten mit dem Finger an ihren Platz ziehen.", "Drag the buttons to where you want them." }, { "Aufeinander geht nicht, dann springt sie zurück.", "Not on top of each other, or they jump back." },
     { "Antippen: ändern     %s: zurück", "Tap: change     %s: back" }, { "links, rechts: ändern     %s: zurück", "left, right: change     %s: back" },
@@ -131,7 +131,7 @@ static const struct { const char *de, *en; } TEXT[] = {
     { "NICHTS GEFUNDEN. KOPIEREN, DANN NOCHMAL TIPPEN.", "NOTHING FOUND. COPY THE FILES, THEN TAP AGAIN." }, { "DIE APP BRAUCHT DEINE EIGENEN SPIELDATEIEN:", "THE APP NEEDS YOUR OWN COPY OF THE GAME:" },
     { "DIE FÜNF DISKETTEN DES AMIGA-SPIELS (ADF)", "THE FIVE DISKS OF THE AMIGA GAME (ADF)" }, { "ODER DEN ORDNER DER INSTALLIERTEN FASSUNG,", "OR THE FOLDER OF THE INSTALLED VERSION," }, { "AUCH ALS ZIP-DATEI.", "ALSO AS A ZIP FILE." },
     { "1. NACH DOWNLOAD ODER DOCUMENTS KOPIEREN.", "1. COPY IT TO DOWNLOAD OR DOCUMENTS." }, { "2. TIPPEN ODER A: SUCHEN.", "2. TAP OR A: SEARCH." }, { "2. TIPPEN ODER A: ZUGRIFF AUF ALLE DATEIEN", "2. TAP OR A: ALLOW ACCESS TO ALL FILES," },
-    { "   ERLAUBEN, DANN ZURUECK ZUR APP.", "   THEN COME BACK TO THE APP." }, { "SIE WERDEN EINMAL IN DIE APP KOPIERT.", "THEY ARE COPIED INTO THE APP ONCE." },
+    { "   ERLAUBEN, DANN ZURÜCK ZUR APP.", "   THEN COME BACK TO THE APP." }, { "SIE WERDEN EINMAL IN DIE APP KOPIERT.", "THEY ARE COPIED INTO THE APP ONCE." },
 };
 
 const char *tr(const char *de)
