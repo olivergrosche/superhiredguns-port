@@ -126,8 +126,7 @@ static void store(const Char *c, int vx, int vy)
     clip(vx + 2, vy + 18, vx + 148, vy + 93);
     if (c->swapt > 0 && c->swapdir != 1) icon(c->bag[c->bagpos].id, vx + 33 + (int)(sw * 83), vy + 55, c->bag[c->bagpos].fresh, 0);
     noclip();
-    if (!c->hand.id) return;
-    const uint8_t *t = item(c->hand.id);
+    const uint8_t *t = item(c->hand.id); if (!t) return;
     icon(c->hand.id, vx + 116 - (c->swapt > 0 && c->swapdir > 0 ? (int)(sw * 83) : 0), vy + 54, c->hand.fresh, 0);
     uint8_t l[4][20];
     for (int k = 0; k < 4; k++) { memcpy(l[k], t + k * 16, 16); l[k][15] = 0; }

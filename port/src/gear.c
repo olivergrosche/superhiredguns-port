@@ -338,7 +338,7 @@ void gear_step(World *w, int who, float dt)                     /* what runs out
     if (!border(v) && (v & C_WATER) && WATERT(v) >= 2) { if ((c->soakt += dt) >= 1) { c->soakt -= 1; gear_soak(w, c); } } else c->soakt = 0;
     if (c->shield && w->fx && frnd() < dt * 14) { float a = frnd() * 6.28f; padd(w, 0, c->x + cosf(a) * .34f, c->y + sinf(a) * .34f, c->z + frnd() * .8f, 0, 0, .2f, .4f, .013f, c->shield == 86 ? 22 : 17); }
     if (w->human[who] && c->win == WIN_VIEW && c->hand.id) {    /* shows which cell is meant */
-        int id = c->hand.id, k = item(id)[254], f = gear_front(c);
+        int id = c->hand.id, k = item(id) ? item(id)[254] : -1, f = gear_front(c);
         if (f >= 0 && (k == 23 || (id >= 90 && id <= 92))) order_mark(w, f, dt);
     }
 }

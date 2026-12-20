@@ -56,6 +56,19 @@ public class Main extends NativeActivity {
         } });
     }
 
+    /** one POST by HTTPS for wan.c, called in a thread of its own: "status text", "0 " = no answer */
+    public static String post(String url, String body) {
+        final long end = System.nanoTime() + 12000000000L;
+        try {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setConnectTimeout(6000); c.setReadTimeout(8000); c.setRequestMethod("POST"); c.setDoOutput(true); c.setRequestProperty("User-Agent", "SuperHiredGuns"); c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            c.getOutputStream().write(body.getBytes("UTF-8"));
+            int st = c.getResponseCode(); java.io.InputStream in = st < 400 ? c.getInputStream() : c.getErrorStream(); java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[4096];
+            for (int n; in != null && o.size() < 8192 && System.nanoTime() < end && (n = in.read(b)) > 0;) o.write(b, 0, n);
+            c.disconnect(); return st + " " + o.toString("UTF-8");
+        } catch (Exception e) { return "0 "; }
+    }
+
     /** options of the test build, see android.c */
     public String args() { return getIntent().getStringExtra("args"); }
 

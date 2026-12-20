@@ -14,6 +14,16 @@ bool net_up(void);                              /* guest: accepted by the host *
 bool net_open(void);                            /* becomes host: lets others in */
 bool net_join(const char *addr);                /* becomes guest; goes on in net_next() */
 void net_close(void);
+/* across the internet, with a code of six digits; see wan.h */
+bool net_meets(void);                           /* does this program know a server for that? */
+bool net_world(bool on);                        /* host: gets a code (opens the game too), or stops; those who are connected stay */
+void net_full(bool yes);                        /* host: everybody is here, the code lets nobody else in */
+void net_bye(void);                             /* at the end of the program: wait a moment until the code is given back */
+bool net_worldly(void);
+bool net_worldfail(void);                       /* no code to be had, net_note() says why */
+const char *net_code(void);                     /* "" = not there yet, net_note() says why */
+bool net_joincode(const char *code);            /* guest */
+bool net_coming(void);                          /* guest: still looking for the way */
 void net_search(void);                          /* asks around in the local network, call it often */
 int  net_barred(void);                          /* the system does not let this program into the local network (macOS): number of the error, 0 = all is well */
 int  net_games(const NetGame **l);              /* who has answered lately */

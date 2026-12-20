@@ -116,6 +116,7 @@ static bool pickup(World *w, Char *c, int cell)
     uint32_t q = w->L.c3[cell];
     if (c->heavy) { c->tooheavy = 3; return false; }
     if (mine_at(w, cell) && cell != c->lastcell) return false;             /* it is armed */
+    if (!container(w->L.c[cell])) return false;                            /* elsewhere these bits mean something else, for a teleporter its target */
     if (!put(c, (Slot){ q & 255, q >> 8 & 255, q >> 16 & 255, 1 })) { c->noroom = 3; return false; }
     w->L.c3[cell] &= ~0xFFFFFFu; w->dirty = true;
     if (AUXT(w->L.c[cell]) == 7) nextof(w, w->L.c2[cell] >> 12 & 3, cell); else w->L.c[cell] &= ~M_AUX;
@@ -127,7 +128,7 @@ static void drop(World *w, Char *c)                                 /* in the ba
 {
     int cell = idx3((int)floorf(c->x), (int)floorf(c->y), (int)floorf(c->z + .3f));
     Slot *s = c->win == WIN_STORE ? &c->bag[c->bagpos] : &c->hand;
-    if (!s->id || cell < 0 || cell >= CELLS) return;
+    if (!item(s->id) || cell < 0 || cell >= CELLS) return;
     uint32_t q = w->L.c[cell];
     if (q & (C_AUX | C_BLOCK)) { c->noroom = 3; return; }
     if (!(q & C_FLOOR) && !(cell >= AREA && (w->L.c[cell - AREA] & C_BLOCK))) return;

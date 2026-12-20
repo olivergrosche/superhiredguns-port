@@ -21,3 +21,19 @@ int pick_files(const char *title, const char *text, const char *ask, char *buf, 
         return n;
     }
 }
+
+/* for wan.c, called in a thread of its own: one POST, the status, 0 = no answer */
+int hg_https(const char *url, const char *body, char *out, int size)
+{
+    @autoreleasepool {
+        NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@(url)] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:10];
+        r.HTTPMethod = @"POST"; r.HTTPBody = [NSData dataWithBytes:body length:strlen(body)]; [r setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"]; [r setValue:@"SuperHiredGuns" forHTTPHeaderField:@"User-Agent"];
+        __block int st = 0; __block NSData *got = nil; dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        NSURLSession *s = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]];
+        [[s dataTaskWithRequest:r completionHandler:^(NSData *d, NSURLResponse *q, NSError *e) { if (!e) { st = (int)[(NSHTTPURLResponse *)q statusCode]; got = [d copy]; } dispatch_semaphore_signal(done); }] resume];
+        if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 12 * NSEC_PER_SEC)) != 0) { [s invalidateAndCancel]; out[0] = 0; return 0; }
+        [s finishTasksAndInvalidate];
+        const int n = (int)got.length < size - 1 ? (int)got.length : size - 1; if (n > 0) memcpy(out, got.bytes, n);
+        out[n > 0 ? n : 0] = 0; return st;
+    }
+}

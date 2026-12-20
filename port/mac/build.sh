@@ -2,7 +2,7 @@
 # Mac build, to be run on a Mac with the Command Line Tools (xcode-select --install): mac/build.sh  -> build-mac/SuperHiredGuns.app, build-mac/hgtest-dev (tests)
 # SDL3=<folder with the source of SDL 3.4> (default ~/dev/sdl3); it is compiled once and linked in. ARCHS="arm64" builds faster for tests; default is for Apple and Intel.
 set -euo pipefail
-cd "$(dirname "$0")/.."; S="${SDL3:-$HOME/dev/sdl3}"; O=build-mac; ARCHS="${ARCHS:-arm64 x86_64}"; V="${VERSION:-0.14.3}"
+cd "$(dirname "$0")/.."; S="${SDL3:-$HOME/dev/sdl3}"; O=build-mac; ARCHS="${ARCHS:-arm64 x86_64}"; V="${VERSION:-0.15.1}"
 A=(); for a in $ARCHS; do A+=(-arch "$a"); done
 MIN=(-mmacosx-version-min=11.0); LIB="$O/sdl-${ARCHS// /-}/libSDL3.a"; export ZERO_AR_DATE=1
 if [ ! -f "$LIB" ]; then
@@ -17,7 +17,7 @@ if [ ! -f "$LIB" ]; then
   find "$D/o" -name '*.txt' -delete; rm -f "$LIB"; libtool -static -no_warning_for_no_symbols -o "$LIB" "$D"/o/*.o
 fi
 python3 embed.py
-F=(src/main.c src/gfx.c src/world.c src/monster.c src/orders.c src/gear.c src/block.c src/front.c src/touch.c src/items.c src/win.c src/sound.c src/data.c src/text.c src/import.c src/net.c src/sync.c sdl3/sdl3.c)
+F=(src/main.c src/gfx.c src/world.c src/monster.c src/orders.c src/gear.c src/block.c src/front.c src/touch.c src/items.c src/win.c src/sound.c src/data.c src/text.c src/import.c src/net.c src/wan.c src/sync.c sdl3/sdl3.c)
 FW=(); for f in AppKit OpenGL CoreAudio AudioToolbox AVFoundation CoreMedia CoreVideo Carbon IOKit ForceFeedback GameController CoreHaptics Metal QuartzCore UniformTypeIdentifiers Foundation CoreFoundation CoreGraphics; do FW+=(-framework "$f"); done
 W=(-Wall -Wextra -Wno-missing-field-initializers -Wno-sign-compare -Wno-unused-const-variable -Wno-misleading-indentation -Wno-deprecated-declarations -Wno-gnu-statement-expression)
 P=(); mkdir -p "$O/o"; for f in "${F[@]}" mac/pick.m; do

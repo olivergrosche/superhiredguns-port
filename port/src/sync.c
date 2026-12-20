@@ -17,6 +17,24 @@ static Guest s_g[GUESTS];
 static uint32_t *s_base, *s_now; static bool s_new; Seen g_seen; int g_syncbytes, g_syncframes;
 static size_t words(void) { static size_t n; if (!n) for (int i = 0; i < REGIONS; i++) n += (R[i].n + 3) / 4; return n; }
 static void lay(const World *w, uint32_t *o) { for (int i = 0; i < REGIONS; i++) { const size_t k = (R[i].n + 3) / 4; o[k - 1] = 0; memcpy(o, (const char *)w + R[i].at, R[i].n); o += k; } }
+static void truth(bool *b) { uint8_t v; memcpy(&v, b, 1); v = v != 0; memcpy(b, &v, 1); }              /* compilers rely on 0 and 1 */
+static void tame(World *w)                      /* the host may be anybody: nothing that serves as an index or a size may be out of range. monmode and the like are kept in sync_show() */
+{
+    static const int FRAMES = 5; w->active &= 3; for (int i = 0; i < 4; i++) truth(&w->human[i]);
+    for (int i = 0; i < MAXSLIDE; i++) if ((unsigned)w->slide[i].cell >= CELLS) w->slide[i].on = false;
+    for (int i = 0; i < MAXMON; i++) w->mon[i].kind &= 1;
+    for (int i = 0; i < 16; i++) { if ((unsigned)w->hit[i].pic >= S_COUNT) { w->hit[i].life = 0; w->hit[i].pic = 0; } w->gr[i].kind &= 3; }
+    for (int i = 0; i < 4; i++) {
+        Char *c = &w->ch[i]; c->name[15] = c->title[16] = 0;
+        if ((unsigned)c->win > WIN_STATS) c->win = WIN_VIEW;
+        if ((unsigned)c->bagpos >= BAG) c->bagpos = 0;
+        if ((unsigned)c->order >= ORDERS) c->order = O_HOLD;
+        if ((unsigned)c->fireframe >= FRAMES) c->fireframe = 0;
+        if ((unsigned)c->npath > 96) c->npath = 0;
+        if ((unsigned)c->ipath > 96) c->ipath = 0;
+    }
+    w->msg[sizeof w->msg - 1] = 0; w->nmon = w->nmon < 0 ? 0 : w->nmon > MAXMON ? MAXMON : w->nmon;
+}
 static void unlay(World *w, const uint32_t *d) { for (int i = 0; i < REGIONS; i++) { memcpy((char *)w + R[i].at, d, R[i].n); d += (R[i].n + 3) / 4; } }
 uint32_t sync_layout(void)
 {
@@ -140,9 +158,9 @@ bool sync_take(const uint8_t *d, size_t n)
     if (!gnum(&p, e, &k) || k > 128) return false;
     for (; k; k--) { Snd s; if (!get(&p, e, &s, sizeof s)) return false; if (s.bank < 3 && s.num < 32 && s.ch < VOICES && s.vol < 64 && s.per > 60) snd_sfx(s.bank, s.num, s.ch, s.vol, s.per, s.spread & 3); }
     if (!gnum(&p, e, &k) || k > EVENTS) return false;
-    for (; k; k--) { Part q; if (!get(&p, e, &q, sizeof q)) return false; if (s_npart < 2048) s_part[s_npart++] = q; }
+    for (; k; k--) { Part q; if (!get(&p, e, &q, sizeof q)) return false; if (q.life > 0 && q.life <= q.max && q.max < 10 && fabsf(q.size) < 1 && fabsf(q.grow) < 2 && q.ramp < 8 && q.type < 4 && s_npart < 2048) s_part[s_npart++] = q; }
     if (!gnum(&p, e, &k) || k > 64) return false;
-    for (; k; k--) { Shell q; if (!get(&p, e, &q, sizeof q)) return false; if (s_nshell < 256) s_shell[s_nshell++] = q; }
+    for (; k; k--) { Shell q; if (!get(&p, e, &q, sizeof q)) return false; if (q.kind >= 0 && q.kind <= 4 && s_nshell < 256) s_shell[s_nshell++] = q; }
     s_new = g_seen.on = true; g_syncbytes += (int)n + 5; g_syncframes++;
     return true;
 }
@@ -159,12 +177,11 @@ void sync_show(World *w, float dt)
     const bool fresh = s_new; const float f = 1 - expf(-dt * 28); Glide *g = s_gl;
     if (!g_seen.on) return;
     if (fresh) {
-        unlay(w, s_base); s_new = false;
+        const int own = w->monmode; const bool fol = w->follow; unlay(w, s_base); w->monmode = own; w->follow = fol; tame(w); s_new = false;        /* these two belong to one's own games */
         if (s_cells) w->dirty = true;
         if (s_light) w->relight = true;
         s_cells = s_light = false;
-        w->msg[sizeof w->msg - 1] = 0; w->nmon = w->nmon < 0 ? 0 : w->nmon > MAXMON ? MAXMON : w->nmon;
-        for (int i = 0; i < 4; i++) { w->ch[i].name[15] = 0; s_turn[i] = w->ch[i].yaw; }
+        for (int i = 0; i < 4; i++) s_turn[i] = w->ch[i].yaw;
     }
     for (int i = 0; i < 4; i++) glide(g++, &w->ch[i].x, true, fresh, f);
     for (int i = 0; i < MAXMON; i++) glide(g++, &w->mon[i].x, w->mon[i].on, fresh, f);

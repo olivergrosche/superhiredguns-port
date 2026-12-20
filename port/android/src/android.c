@@ -127,6 +127,13 @@ static JNIEnv *env(void) { static _Thread_local JNIEnv *e; if (!e) (*A->activity
 static jmethodID method(const char *n, const char *sig) { JNIEnv *e = env(); jclass c = (*e)->GetObjectClass(e, A->activity->clazz); jmethodID m = (*e)->GetMethodID(e, c, n, sig); (*e)->DeleteLocalRef(e, c); if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); return NULL; } return m; }
 static bool mayread(void) { jmethodID m = method("mayRead", "()Z"); return m && (*env())->CallBooleanMethod(env(), A->activity->clazz, m); }
 static void askread(void) { jmethodID m = method("askRead", "()V"); if (m) (*env())->CallVoidMethod(env(), A->activity->clazz, m); }
+int hg_https(const char *url, const char *body, char *out, int size)             /* for wan.c, in a thread of its own: the status, 0 = no answer */
+{
+    JNIEnv *e = env(); jclass c = (*e)->GetObjectClass(e, A->activity->clazz); jmethodID m = (*e)->GetStaticMethodID(e, c, "post", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"); int st = 0; out[0] = 0;
+    if (m) { jstring r = (jstring)(*e)->CallStaticObjectMethod(e, c, m, (*e)->NewStringUTF(e, url), (*e)->NewStringUTF(e, body)); const char *t = r ? (*e)->GetStringUTFChars(e, r, NULL) : NULL; if (t) { const char *q = strchr(t, ' '); st = atoi(t); snprintf(out, (size_t)size, "%s", q ? q + 1 : ""); (*e)->ReleaseStringUTFChars(e, r, t); } }
+    if ((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e);
+    (*A->activity->vm)->DetachCurrentThread(A->activity->vm); return st;
+}
 int SDL_ShortSide(void) { return A && A->config ? AConfiguration_getSmallestScreenWidthDp(A->config) : 0; }
 void SDL_RawFingers(bool on)
 {
@@ -466,7 +473,7 @@ void android_main(struct android_app *app)
 #ifdef HG_SILENT
     static char line[2000]; jmethodID m = method("args", "()Ljava/lang/String;"); jstring js = m ? (jstring)(*env())->CallObjectMethod(env(), app->activity->clazz, m) : NULL;
     if (js) { const char *u = (*env())->GetStringUTFChars(env(), js, NULL); snprintf(line, sizeof line, "%s", u); (*env())->ReleaseStringUTFChars(env(), js, u); }
-    for (char *t = strtok(line, " \r\n"); t && ac < 63; t = strtok(NULL, " \r\n")) { if (!strcmp(t, "--pbuffer") && (t = strtok(NULL, " \r\n"))) sscanf(t, "%dx%d", &s_pbw, &s_pbh); else av[ac++] = t; }
+    for (char *t = strtok(line, " \r\n"); t && ac < 63; t = strtok(NULL, " \r\n")) { if (!strcmp(t, "--pbuffer") && (t = strtok(NULL, " \r\n"))) sscanf(t, "%dx%d", &s_pbw, &s_pbh); else if (!strncmp(t, "HG_", 3) && strchr(t, '=')) putenv(t); else av[ac++] = t; }
     s_realpads = ac == 1; setenv("SDL_AUDIODRIVER", "dummy", 1);
 #endif
     { SDL_Locale *l = SDL_GetPreferredLocales(); g_lang = l && l->language && !strncmp(l->language, "de", 2); SDL_free(l); }

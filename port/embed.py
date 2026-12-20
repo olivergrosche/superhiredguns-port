@@ -5,3 +5,7 @@ for p in sorted(glob.glob('shaders/*')):
     n = os.path.basename(p); n = n[:-5] if n.endswith('.glsl') else n.replace('.', '_')
     o.append('static const char SH_%s[] =\n%s;' % (n, '\n'.join('  "%s\\n"' % l.rstrip('\n').replace('\\', '\\\\').replace('"', '\\"') for l in open(p, encoding='utf-8'))))
 open('src/shaders.h', 'w', encoding='utf-8', newline='\n').write('\n'.join(o) + '\n')
+# the server that introduces players across the internet (see src/wan.h), only if the environment names one: HG_MEET=https://.../
+m = os.environ.get("HG_MEET", "")
+assert all(c.isalnum() or c in "-._~:/" for c in m), m
+open("src/meet.h", "w", encoding="utf-8", newline="\n").write(f'#define HG_MEET "{m}"\n' if m else "/* none */\n")

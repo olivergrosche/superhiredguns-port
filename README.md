@@ -14,8 +14,8 @@ SuperHiredGuns makes every one of these windows a free 3D view. Same places, sam
 ## What you get
 
 <table>
-<tr><td><b>A real 3D view</b></td><td>Walk, look and aim freely, with mouse and keyboard, controller or fingers. One large view, four equal ones as on the Amiga, or full screen.</td></tr>
-<tr><td><b>Co-op for four</b></td><td>On one machine or over the home network, in any mix of Windows, Linux, Mac and Android. Plug in a controller in the middle of a mission and take over a free character.</td></tr>
+<tr><td><b>A real 3D view</b></td><td>Walk, look and aim freely, with mouse and keyboard, controller or fingers. Four equal views as on the Amiga, one large and three small ones, or full screen, with or without the small ones.</td></tr>
+<tr><td><b>Co-op for four</b></td><td>On one machine, over the home network, or across the internet with a six-digit code, in any mix of Windows, Linux, Mac and Android. Plug in a controller in the middle of a mission and take over a free character.</td></tr>
 <tr><td><b>The whole game</b></td><td>Campaign, short action games and training, all 41 maps, saved games at any point.</td></tr>
 <tr><td><b>A team that thinks</b></td><td>Companions follow, defend and heal themselves, and take your orders.</td></tr>
 <tr><td><b>Checked against the original</b></td><td>Monsters, explosions, powers and sound ran side by side with the original program, step by step: no difference.</td></tr>
@@ -32,7 +32,7 @@ Above, the drawing code of 1993 at work (without the sky, which the game painted
 
 ## Play it together
 
-Player 1 opens the network, the others join from their own machine or with a controller on the same one. Everybody picks his or her own mercenaries and keeps them, with everything they carry, through the whole campaign.
+Player 1 opens the game, the others join from their own machine, at home or across the internet, or with a controller on the same one. Everybody picks his or her own mercenaries and keeps them, with everything they carry, through the whole campaign.
 
 <p align="center"><img src="screenshots/together.webp" alt="Four players on one PC screen; the same game with touch controls on a tablet and a phone"></p>
 
@@ -46,7 +46,7 @@ In the original, a character nobody steers does not defend itself. Here your com
 
 ## All 25 guns, in your hands
 
-On the Amiga they were small pictures from the side. Now you hold them, from the sniper rifle to the flamethrower. And yes, the banana is loaded.
+On the Amiga you knew your gun from a small picture in the inventory. Now you hold it, from the sniper rifle to the flamethrower. And yes, the banana is loaded.
 
 <p align="center"><img src="screenshots/guns.webp" alt="All 25 guns of the game, each at the moment of a shot"></p>
 
@@ -119,11 +119,21 @@ Android 8 or newer, 64 bit; tested on 16 and 17. Install the APK and copy your f
 ## Network game, step by step
 
 One machine computes the game. Player 1 starts a new game there, chooses how many are playing and opens the network on the page *Who is playing?* (Y on the controller, the space bar, or a tap). Further players sign on there with a controller on the same machine, or from their own machine with *Start a new game*, *Join a network game*; an open game in the local network appears in the list, or type the address of the first machine.
+
+**Across the internet** it works with a code: on *Who is playing?* player 1 gets six digits (X on the controller, the backspace key, or a tap on *Over the internet too*) and tells them to the others, by phone for example. They choose *Start a new game*, *Join a network game*, *Join with an internet code* and type them in. Nothing has to be set up in a router. The code is a new one each time. It can be used until everybody has arrived, and again when somebody has left.
+
 Then everybody picks his or her own characters, wherever he or she sits. The map, the briefing and the results are shown on all screens; player 1 decides where to go.
 
 A mission that is already running can be opened too: pause, *Who plays whom?*, network. Whoever joins then gets a free character. Everybody keeps the character, with everything it carries, through the whole campaign. Saved games are kept on the first machine.
 
-Everybody needs the same version of the port and his or her own copy of the game. The first machine must let others in: say yes when its firewall asks (TCP and UDP port 28771). On a Mac, also allow the app to find devices in the local network, otherwise the machines never see each other. It is made for the network at home. Across the internet, TCP port 28771 would have to be forwarded to it in your router; this has not been tried yet. There is no password and no encryption, so only open your game to people you trust.
+Everybody needs the same version of the port and his or her own copy of the game. The first machine must let others in: say yes when its firewall asks (TCP and UDP port 28771). On a Mac, also allow the app to find devices in the local network, otherwise the machines never see each other. Only machines in a network at home get in that way; everybody else needs the code. There is no encryption, and at home no password, so only play with people you trust.
+
+With a code the machines talk to each other directly, by UDP. Some mobile and company networks do not allow that; the game then says *No direct connection possible*, and there is no way around it yet. Keep the screens on: a phone or tablet that falls asleep loses the connection. After a lost connection, or when somebody changes from Wi-Fi to mobile data, join again with the same code.
+
+### What the internet code sends
+
+Only when you ask for a code or type one in, the game contacts a small web script at `shg.superseven.io`, run by the maker of this port. It gets the internet and home network addresses of your machine and the version of the game. The players with the same code get your internet address, and only those whose game names the same internet address the one at home; that is how the machines find each other. Player 1's data is deleted when the game is closed for others, or, if it disappears without a word, by the next request of anybody, two minutes later at the earliest. Those who join are forgotten after about 20 seconds.
+To learn its own internet address, the game also asks public servers made for that (STUN: sipgate, Nextcloud, Cloudflare), which see that address too. The game itself never runs through any of these servers. The other players can see your internet address, as in any direct connection. More at [shg.superseven.io](https://shg.superseven.io/). A game in the home network contacts nobody outside.
 
 ## Controls
 
@@ -157,6 +167,8 @@ Windows and Android are built in Git Bash under Windows.
 * `SDL3=<source of SDL 3.4> bash port/mac/build.sh`: Mac app in `port/build-mac`, on a Mac with the Command Line Tools; nothing else is needed
 * `SDL3=<source of SDL 3.4> LINUXH=<headers> ZLIB=<source of zlib> bash port/linux/build.sh`: Linux program in `port/build-linux`, with gcc; see the top of the script
 * `bash port/tests/build.sh`: comparison with the original code; needs [Musashi](https://github.com/kstenerud/Musashi) (`MUSASHI=<folder>`) and the installed game in `orig/hd`
+
+The internet code needs a web server that introduces the players. The packages here use `https://shg.superseven.io/`; your own build has no such server and leaves the menu entries out, unless you name one: `HG_MEET=https://your.server/folder/` before the build. The script for it is `port/web/index.php` (PHP 7.2 or newer, no database). Its folder `daten` must not be reachable from outside: Apache sees to that by the `.htaccess` the script writes, other web servers need a rule. `port/tests/webtest.py` checks it.
 
 Comments in the code are English; names of test switches and some tools are German.
 

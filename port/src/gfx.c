@@ -359,12 +359,14 @@ static void view(World *w, int id, float aspect, int hpx)
     #define WET(x, y, z) (waterz(w, x, y, z) > (z))
     const bool dive = WET(c.eye[0], c.eye[1], c.eye[2]);
     static int ord[MAXPART]; static float key[MAXPART];
-    int n = 0, m = 0, nu = 0;
+    int n = 0, m = 0, nu = 0; float fill[2] = { 0 };
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < w->npart; i++) {           /* smoke first, far to near, then the bright ones */
         const Part *p = &w->part[i];
         if ((p->type == 2) != (pass == 0)) continue;
         key[i] = (p->x - c.eye[0]) * c.f[0] + (p->y - c.eye[1]) * c.f[1] + (p->z - c.eye[2]) * c.f[2];
         if (key[i] < .05f) continue;
+        const float q = fminf(1.5f, p->size * (p->type == 2 ? 1 : p->type == 3 ? 2.2f : .5f) / (key[i] * c.ty)); if (!(fill[pass] + q * q <= (pass ? 300 : 700))) continue;
+        fill[pass] += q * q;                     /* never paint a view more than some hundred times over, whatever a host sends */
         int j = m++;
         if (!pass) for (; j > 0 && key[ord[j - 1]] < key[i]; j--) ord[j] = ord[j - 1];
         ord[j] = i;

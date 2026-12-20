@@ -12,6 +12,7 @@ daten.neu/
 /port/build-win/
 /port/android/out/
 /port/src/shaders.h
+/port/src/meet.h
 *.exe
 *.apk
 *.o

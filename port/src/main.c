@@ -155,14 +155,15 @@ static void layout(int mode, int active, int w, int h, RectF r[4])
         for (int i = 0; i < 4; i++) if (i == active) r[i] = (RectF){ 0, 0, w - sw - g, h }; else { r[i] = (RectF){ w - sw, k * (sh + g), sw, sh }; k++; }
         return;
     }
-    /* full screen: portrait and tabs at the upper left, the three others in a row beside them, the rest stays free */
+    /* full screen: portrait and tabs at the upper left, the three others in a row beside them, the rest stays free; mode 3: the others have gone up and away */
     float m = g, bar = 156 * imax(1, unit(w, h) - 1), sw = floorf(fminf((w - bar - 4 * m) / 3, h * .23f * 160 / 103)), sh = floorf(sw * 103 / 160);
-    for (int i = 0; i < 4; i++) if (i == active) r[i] = (RectF){ 0, 0, w, h }; else { r[i] = (RectF){ w - (3 - k) * (sw + m), m, sw, sh }; k++; }
+    for (int i = 0; i < 4; i++) if (i == active) r[i] = (RectF){ 0, 0, w, h }; else { r[i] = (RectF){ w - (3 - k) * (sw + m), mode == 3 ? -sh - 2 * m : m, sw, sh }; k++; }
 }
 
 static void frame(RectF r, float t, uint32_t c) { gfx_rect(r.x, r.y, r.w, t, c); gfx_rect(r.x, r.y + r.h - t, r.w, t, c); gfx_rect(r.x, r.y, t, r.h, c); gfx_rect(r.x + r.w - t, r.y, t, r.h, c); }
 
-static const char *MODE[3] = { "VIER ANSICHTEN", "EINE GROSS, DREI KLEIN", "VOLLBILD" };
+static const char *MODE[4] = { "VIER ANSICHTEN", "EINE GROSS, DREI KLEIN", "VOLLBILD", "VOLLBILD, NUR EINE" };
+static void nextview(void) { s_mode = (s_mode + 1) % (mates() ? 3 : 4); }
 static const char *HELP[] = { "SUPERHIREDGUNS - STEUERUNG", "", "\tCONTROLLER\tTASTATUR UND MAUS",
     "LAUFEN, RENNEN\tLINKER STICK\tW A S D, UMSCHALT", "UMSEHEN\tRECHTER STICK\tMAUS", "SCHIESSEN, BENUTZEN\tRT\tLINKE MAUSTASTE", "GRANATE: IN DIE HAND, DANN\tRT\tLINKE MAUSTASTE",
     "NACHLADEN\tLT, X\tRECHTE MAUSTASTE, R", "WAFFE WECHSELN\tKREUZ LINKS, RECHTS\tMAUSRAD", "NEHMEN, SCHALTEN, SCHIEBEN\tA\tE", "BLOCK ZIEHEN\tDAVOR X\tDAVOR R", "AUFTAUCHEN\tA HALTEN\tLEERTASTE",
@@ -303,7 +304,7 @@ static int fingers(int dw, int dh, Input *q, bool *pause, float *info, float dt)
     if (TB(LOAD)) q->load = true;
     if (TB(GUN)) q->gun = 1;
     if (TB(LAMP)) c->lamp = !c->lamp;
-    if (TB(VIEW)) { s_mode = (s_mode + 1) % 3; *info = 3; }
+    if (TB(VIEW)) { nextview(); *info = 3; }
     if (TB(GO)) { s_cmd.to = -1; cmd_point(); }
     if (TB(RALLY)) cmd_rally();
     if (TB(TEAM) && !s_cmd.key) { team = s_cmd.key = true; s_cmd.t = 0; }
@@ -391,6 +392,7 @@ static void draw(int w, int h, int mode, int pixel, float dt, bool help, float i
     ViewReq v[4];
     int ord[4] = { 0, 1, 2, 3 }, sc[4], cw[4], ch[4];
     float px[4], py[4];
+    if (mode == 3 && mates()) mode = 2;             /* somebody else in front of this screen needs a view too */
     layout(mode, W.active, w, h, tg);
     float k = s_curok ? 1 - expf(-dt * 13) : 1;
     s_curok = true;
@@ -399,31 +401,31 @@ static void draw(int w, int h, int mode, int pixel, float dt, bool help, float i
         for (int q = 0; q < 4; q++) { a[q] += (b[q] - a[q]) * k; if (fabsf(a[q] - b[q]) < 1) a[q] = b[q]; }
     }
     for (int i = 0; i < 4; i++) for (int j = i + 1; j < 4; j++) if (s_cur[ord[j]].w * s_cur[ord[j]].h > s_cur[ord[i]].w * s_cur[ord[i]].h) { int t = ord[i]; ord[i] = ord[j]; ord[j] = t; }
-    int S = unit(w, h);
+    int S = unit(w, h), seen = 4; while (seen > 1 && s_cur[ord[seen - 1]].y + s_cur[ord[seen - 1]].h <= 0) seen--;          /* views that have left the screen are not drawn */
     for (int i = 0; i < 4; i++) {
         int c = ord[i];
         RectF r = s_cur[c];
-        bool fullv = mode == 2 && c == W.active, big = r.h > h * .6f, map = W.ch[c].win == WIN_MAP;
+        bool fullv = mode >= 2 && c == W.active, big = r.h > h * .6f, map = W.ch[c].win == WIN_MAP;
         float rw = r.w;
         int s = imax(1, imin(S, imin((int)(r.w + .5f) / 160, (int)(r.h + .5f) / 103)));
         v[i] = (ViewReq){ c, r, 1 };
         float top = 0;
         if (fullv && W.ch[c].win != WIN_VIEW) { for (int q = 0; q < 4; q++) if (q != c) top = fmaxf(top, tg[q].y + tg[q].h); s = map ? imax(1, S - 1) : imax(1, imin((int)(r.w * .62f) / 160, (int)(r.h - top) / 112)); v[i].dim = .38f; if (map) rw *= .92f; }        /* open window below the three views */
-        else if (W.ch[c].win != WIN_VIEW) { if (big && !map) s = imax(1, imin((int)(r.w * (mode == 2 ? .58f : .95f)) / 160, (int)(r.h * .8f) / 103)); v[i].dim = .38f; }
+        else if (W.ch[c].win != WIN_VIEW) { if (big && !map) s = imax(1, imin((int)(r.w * (mode >= 2 ? .58f : .95f)) / 160, (int)(r.h * .8f) / 103)); v[i].dim = .38f; }
         else if (fullv) s = imax(1, S - 1);
         cw[i] = (int)(rw + .5f) / s; ch[i] = (int)(r.h - top + .5f) / s; sc[i] = s;
         px[i] = floorf(r.x + (r.w - cw[i] * s) / 2); py[i] = floorf(r.y + top + (r.h - top - ch[i] * s) / 2);
         if (W.ch[c].win == WIN_VIEW && !fullv) v[i].r = (RectF){ px[i] + 2 * s, py[i] + 14 * s, (cw[i] - 11) * s, (ch[i] - 19) * s };
     }
     if (g_near > 0) { v[0] = (ViewReq){ W.active, { 0, 0, w, h }, 1 }; gfx_frame(&W, v, 1, w, h, pixel); return; }          /* picture test: the bare view */
-    gfx_frame(&W, v, 4, w, h, pixel);
+    gfx_frame(&W, v, seen, w, h, pixel);
 
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < seen; i++) {
         Panel p;
         int c = ord[i];
         int pl = player_of(c);
         bool act = pl > 0;
-        win_compose(&W, c, cw[i], ch[i], mode == 2 && c == W.active, act, mine(pl) && s_fingers ? "AKTION:  AUFNEHMEN" : !mine(pl) || s_pad ? "A  AUFNEHMEN" : "E  AUFNEHMEN", &p);
+        win_compose(&W, c, cw[i], ch[i], mode >= 2 && c == W.active, act, mine(pl) && s_fingers ? "AKTION:  AUFNEHMEN" : !mine(pl) || s_pad ? "A  AUFNEHMEN" : "E  AUFNEHMEN", &p);
         gfx_panel(i, &p, px[i], py[i], sc[i], w, h);
         if (W.ch[c].win == WIN_MAP && !W.ch[c].dead && cw[i] > 90 && ch[i] > 60) {            /* the map fills its window, in finer pixels */
             const int iw = (cw[i] - MAPX - MAPR) * sc[i], ih = (ch[i] - MAPY - MAPB) * sc[i], pls[4] = { player_of(0), player_of(1), player_of(2), player_of(3) };
@@ -432,7 +434,7 @@ static void draw(int w, int h, int mode, int pixel, float dt, bool help, float i
             win_map(&W, c, iw / u, ih / u, u, dt, pls, mine(pl) && s_fingers ? "EIN FINGER: SCHIEBEN   ZWEI FINGER: ZOOM" : !mine(pl) || s_pad ? "LINKER STICK: SCHIEBEN   LT, RT: ZOOM   KREUZ: EBENE   A: ZUR FIGUR" : "MAUS ZIEHEN: SCHIEBEN   RAD: ZOOM   PFEILE: EBENE   RECHTE TASTE: ZUR FIGUR", &p);
             gfx_panel(9 + i, &p, px[i] + MAPX * sc[i], py[i] + MAPY * sc[i], u, w, h);
         }
-        if (act && (mode != 2 || c != W.active)) frame(s_cur[c], imax(2, S / 2), PCOL[pl]); else if (mode == 2 && !act) frame(s_cur[c], imax(1, S / 3), 0x201C18FF);
+        if (act && (mode < 2 || c != W.active)) frame(s_cur[c], imax(2, S / 2), PCOL[pl]); else if (mode >= 2 && !act) frame(s_cur[c], imax(1, S / 3), 0x201C18FF);
         if (act && W.ch[c].win == WIN_VIEW) {
             RectF m = v[i].r;
             float u = imax(1, sc[i] / 2), cx = floorf(m.x + m.w / 2), cy = floorf(m.y + m.h / 2), rc = floorf(W.ch[c].recoil * 4 + 3) * u;
@@ -451,7 +453,7 @@ static void draw(int w, int h, int mode, int pixel, float dt, bool help, float i
     s_by = 1;
     if (others()) for (int c = 0; c < 4; c++) {     /* with several players: who is who, always in sight */
         const int pl = player_of(c);
-        if (!pl || W.ch[c].win != WIN_VIEW) continue;
+        if (!pl || W.ch[c].win != WIN_VIEW || s_cur[c].y + s_cur[c].h <= 0) continue;
         char t[4]; snprintf(t, sizeof t, "P%d", pl);
         const RectF q = s_cur[c]; const int z = imax(1, imin(S, (int)(q.w / 160)));
         const float bx = q.x + 4 * z, by = q.y + 32 * z;
@@ -576,7 +578,7 @@ static void host_listen(bool playing)               /* what has arrived from the
 {
     int g, type; const uint8_t *d; size_t n; static double said;
     if (net_mode() != NET_HOST) { for (int k = 0; k < GUESTS; k++) if (s_farpad[k] >= 0) { leave(s_farpad[k], true); s_farpad[k] = -1; s_begun[k] = false; sync_end(k); } return; }
-    while (net_next(&g, &type, &d, &n)) {
+    const double t0 = net_clock(); while (net_clock() - t0 < .008 && net_next(&g, &type, &d, &n)) {                  /* the rest with the next picture, so nobody can hold the game up */
         int i = s_farpad[g];
         if (type == M_JOINED) {
             for (i = 0; i < 4 && s_pads[i].c; i++) {}
@@ -602,6 +604,8 @@ static void host_listen(bool playing)               /* what has arrived from the
         }
     }
     for (g = 0; g < GUESTS && !playing; g++) if (s_farpad[g] >= 0 && s_pads[s_farpad[g]].num < 2) { const int q = front_seat(); if (q > 1) { s_pads[s_farpad[g]].num = q; s_pads[s_farpad[g]].wait = true; } }       /* signing on: the next free place, as for a controller */
+    int here = 1, left = 0; for (g = 0; g < 4; g++) { here += g != s_p1 && s_pads[g].c && (isfar(g) || (playing ? s_pads[g].ch >= 0 : s_pads[g].num >= 2)); left += !s_pads[g].c; }         /* a controller that only lies there is no player */
+    net_full(!left || here >= front_expected());                                         /* everybody has come: the code is closed until somebody leaves */
     for (g = 1; g < 5; g++) g_away[g] = false;
     for (g = 0; g < GUESTS; g++) if (s_farpad[g] >= 0 && s_pads[s_farpad[g]].num >= 2) g_away[s_pads[s_farpad[g]].num] = true;
     static double shown;
@@ -625,26 +629,27 @@ static void host_tell(bool last_)                   /* last_: the mission is ove
 static void guest_over(void) { s_mirrored = false; g_me = 1; g_players = 1; memset(g_own, 0, sizeof g_own); memset(g_away, 0, sizeof g_away); memset(&g_game, 0, sizeof g_game); g_game.kind = G_TEST; memcpy(g_game.team, g_team, sizeof g_game.team); }          /* nothing of the game of the host stays, so it can never be saved here */
 static bool guest_listen(void)                      /* false = the mission could not be loaded */
 {
-    int g, type; const uint8_t *d; size_t n; bool ok = true;
-    while (guest() && net_next(&g, &type, &d, &n)) {
-        if (type == M_JOINED) { s_hoststate = ST_ELSE; guest_over(); front_open(F_NETWAIT); }
-        else if (type == M_LEFT) { snd_quiet(); guest_over(); front_open(F_NET); }
+    int g, type; const uint8_t *d; size_t n; bool ok = true; static bool begun;                  /* begun: this connection has started a mission */
+    const double t0 = net_clock(); while (guest() && net_clock() - t0 < .01 && net_next(&g, &type, &d, &n)) {
+        if (type == M_JOINED) { begun = false; sync_reset(); s_hoststate = ST_ELSE; guest_over(); front_open(F_NETWAIT); }
+        else if (type == M_LEFT) { snd_quiet(); guest_over(); if (front_screen() != F_CODE) front_open(F_NET); }
         else if (type == M_FRONT) {
             s_hoststate = ST_ELSE; if (front_screen() != F_NONE && front_screen() != F_NETWAIT && !s_mirrored) continue;       /* a menu of one's own is open */
             if (front_screen() == F_NONE) { sync_show(&W, 0); snd_quiet(); }
             s_mirrored = front_mirror(d, n); if (!s_mirrored) { guest_over(); front_open(F_NETWAIT); }
         }
         else if (type == M_STATE && n == 1) { s_hoststate = d[0]; if (d[0] == ST_ELSE ? front_screen() == F_NONE || s_mirrored : s_mirrored) { const bool back = d[0] != ST_ELSE && g_seen.on; guest_over(); snd_quiet(); front_open(back ? F_NONE : F_NETWAIT); } }
-        else if (type == M_FRAME) { if (!sync_take(d, n)) { net_close(); snd_quiet(); guest_over(); front_open(F_NET); front_hint("Verbindung verloren"); } }
+        else if (type == M_FRAME) { if (!begun) continue; if (!sync_take(d, n)) { net_close(); snd_quiet(); guest_over(); front_open(F_NET); front_hint("Verbindung verloren"); } }
         else if (type == M_SUM && n == 4 && s_nettest) { uint32_t h; memcpy(&h, d, 4); if (h == sync_basesum(&W)) s_same++; else s_differ++; }
         else if (type == M_START && n == sizeof(Start)) {
-            Start t; memcpy(&t, d, n); bool fits = t.map > 0 && t.map < 60;
+            Start t; memcpy(&t, d, n); bool fits = false; const int *l; for (int i = data_maps(&l); i--;) fits |= l[i] == t.map;       /* only missions there are */
             for (int i = 0; i < 4; i++) fits &= t.team[i] >= 0 && t.team[i] < 12;
             if (!fits) continue;
             const int scr = front_screen(); const bool own_ = scr != F_NONE && scr != F_NETWAIT && !s_mirrored;           /* a menu of one's own stays open */
             memcpy(g_team, t.team, sizeof g_team); guest_over();
             sync_reset(); ok = loadmap(t.map); W.npart = 0; s_hoststate = ST_PLAY; if (!own_) front_open(F_NONE); snd_quiet();
-            if (!ok) net_close();
+            if (!ok) { net_close(); guest_over(); front_open(F_NET); return false; }        /* never go on alone in the world of the host */
+            begun = true;
         }
     }
     if (guest() && !net_up() && front_screen() == F_NONE) front_open(F_NET);
@@ -1183,7 +1188,16 @@ static bool menuhost(Auto *a, int f)
             break;
         }
         if (scr == F_JOIN) { check(a, "Anzahl Spieler gewaehlt", g_players == total); GO(2); } else if (EVERY(10)) { const int k = g_pads < 1 ? 1 : g_pads; static int down; if (k + down < total) { down++; push(one, SDL_CONTROLLER_BUTTON_DPAD_DOWN); } else push(one, SDL_CONTROLLER_BUTTON_A); } break;
-    case 2: if (late) {
+    case 2: if (getenv("HG_WELT")) {                    /* the guests come by a code, HG_WELT = file that carries it */
+            if (getenv("HG_MUESSIG") && since == 4) plug();                                     /* a controller that only lies there must not count as a player */
+            if (since == 10) { if (getenv("HG_FINGER")) tapat(FS_INET, 0); else push(one, SDL_CONTROLLER_BUTTON_X); }
+            static bool told; if (*net_code() && !told) { told = true; FILE *c = fopen(getenv("HG_WELT"), "w"); if (c) { fputs(net_code(), c); fclose(c); } check(a, "X holt einen Code", strlen(net_code()) == 6); printf("   Code nach %d Bildern\n", since); }
+            if (net_worldfail()) { printf("   %s\n", net_note()); check(a, "Code", false); return false; }
+            if (since == 24 && two) push(two, SDL_CONTROLLER_BUTTON_A);
+            if (scr == F_TEAM) { remove(getenv("HG_WELT")); int c = 0; for (int p = 1; p < 5; p++) c += g_here[p]; check(a, "alle angemeldet", c == total); GO(3); }
+            break;
+        }
+        if (late) {
             if (scr == F_TEAM && !strcmp(late, "team") && net_mode() != NET_HOST) { static int n_; if (EVERY(25)) { if (n_ < 4) push(one, n_++ & 1 ? SDL_CONTROLLER_BUTTON_DPAD_RIGHT : SDL_CONTROLLER_BUTTON_A); else net_open(); } }
             if (scr == F_TEAM && !strcmp(late, "bericht")) { static int got; if (EVERY(16)) { if (got++ & 1) push(one, SDL_CONTROLLER_BUTTON_DPAD_RIGHT); else push(one, SDL_CONTROLLER_BUTTON_A); } }
             if (scr == F_WORLD) { GO(4); } else if (scr == F_TEAM && g_here[2]) { check(a, "zwei Spieler, jeder zwei Figuren", g_players == 2 && g_own[0] == 1 && g_own[1] == 2 && g_own[2] == 1 && g_own[3] == 2); total = 2; GO(3); }
@@ -1205,10 +1219,10 @@ static bool menuhost(Auto *a, int f)
             break;
         }
         if (since == 60) push(one, SDL_CONTROLLER_BUTTON_A); if (scr == F_NONE) { W.monmode = MON_PEACE; GO(6); } break;
-    case 6: if (since < 240) break; { bool each = true; for (int i = 0; i < 4; i++) if (s_pads[i].c && i != s_p1) each &= s_pads[i].ch >= 0 && g_own[s_pads[i].ch] == s_pads[i].num; check(a, "jeder spielt seine Figur", each && others() == total - 1); } push(one, SDL_CONTROLLER_BUTTON_START); GO(7); break;
+    case 6: if (since < 240) break; { bool each = true; for (int i = 0; i < 4; i++) if (s_pads[i].c && i != s_p1 && !(getenv("HG_MUESSIG") && !isfar(i))) each &= s_pads[i].ch >= 0 && g_own[s_pads[i].ch] == s_pads[i].num; check(a, "jeder spielt seine Figur", each && others() == total - 1); } push(one, SDL_CONTROLLER_BUTTON_START); GO(7); break;
     case 7: if (scr != F_WHO) { static int down; if (scr == F_PAUSE && EVERY(9)) { if (down < 5) { down++; push(one, SDL_CONTROLLER_BUTTON_DPAD_DOWN); } else push(one, SDL_CONTROLLER_BUTTON_A); } break; }
         ok_ = true; if (since < 220) break; push(one, SDL_CONTROLLER_BUTTON_START); GO(8); break;
-    case 8: if (scr == F_WHO && EVERY(40)) push(one, SDL_CONTROLLER_BUTTON_START); if (scr != F_NONE || since < 60) break; { bool each = ok_; printf("   danach gehoert Spieler %d %d %d %d\n", g_own[0], g_own[1], g_own[2], g_own[3]); for (int i = 0; i < 4; i++) if (s_pads[i].c && i != s_p1) each &= s_pads[i].ch >= 0 && g_own[s_pads[i].ch] == s_pads[i].num; check(a, "nach Wer spielt wen: jeder die seine", each); } GO(9); break;
+    case 8: if (scr == F_WHO && EVERY(40)) push(one, SDL_CONTROLLER_BUTTON_START); if (scr != F_NONE || since < 60) break; { bool each = ok_; printf("   danach gehoert Spieler %d %d %d %d\n", g_own[0], g_own[1], g_own[2], g_own[3]); for (int i = 0; i < 4; i++) if (s_pads[i].c && i != s_p1 && !(getenv("HG_MUESSIG") && !isfar(i))) each &= s_pads[i].ch >= 0 && g_own[s_pads[i].ch] == s_pads[i].num; check(a, "nach Wer spielt wen: jeder die seine", each); } GO(9); break;
     case 9: if (since < 120) break; for (int c = 0; c < 4; c++) W.ch[c].exited = W.ch[c].dead ? 0 : 1; front_end(&W, true); check(a, "Ergebnis", front_screen() == F_DONE || front_screen() == F_OUTRO); GO(10); break;
     case 10: if (since == 90) push(one, SDL_CONTROLLER_BUTTON_A); if (scr == F_WORLD && since > 160) { check(a, "zurueck auf der Karte", true); return false; } break;
     }
@@ -1220,7 +1234,13 @@ static bool menuguest(Auto *a, int f)
 {
     static bool seen[F_COUNT], up, mission; static int me, gone, wait, moves, t, mate = -1, o0; const int scr = front_screen();
     unpress();
-    if (!guest() && !up && f % 40 == 5) { front_open(F_NET); net_join(s_netaddr); }
+    if (getenv("HG_WELT")) {
+        static char code[8]; static int typed, again; FILE *c = !up && !*code && f % 20 == 5 ? fopen(getenv("HG_WELT"), "r") : NULL;
+        if (c) { if (fscanf(c, "%7s", code) != 1 || strlen(code) != 6) *code = 0; fclose(c); if (*code) { front_open(F_CODE); typed = 0; again++; } }
+        if (*code && !up && typed < 6 && f % 5 == 0 && getenv("HG_FINGER")) { const int d = code[typed++] - '0'; tapat(0, d ? d - 1 : 10); }
+        else if (*code && !up && typed < 6 && f % 5 == 0) { SDL_Event k; memset(&k, 0, sizeof k); k.type = SDL_KEYDOWN; k.key.keysym.sym = code[typed++]; SDL_PushEvent(&k); }
+        if (*code && !up && typed == 6 && !guest() && f % 50 == 49) { printf("   %s\n", net_note()); if (again > 2 || getenv("HG_EINMAL")) { check(a, "Verbindung mit Code", false); return false; } *code = 0; }
+    } else if (!guest() && !up && f % 40 == 5) { front_open(F_NET); net_join(s_netaddr); }
     if (net_up()) { up = true; gone = 0; } else gone++;
     if (s_mirrored) { seen[scr] = true; if (g_me > 1) me = g_me; }
     if (scr == F_NONE && g_seen.on && ++t == 12) { for (int i = 0; i < 4; i++) if (commandable(i)) mate = i; if (mate >= 0) { o0 = W.ch[mate].order; push(a->j, SDL_CONTROLLER_BUTTON_B); } else printf("   kein eigener Begleiter\n"); }
@@ -1360,7 +1380,7 @@ static bool fingertest(Auto *a)
     if (t == 255) { c->hand = (Slot){ 25, 0, 10, 0 }; memset(c->bag, 0, sizeof c->bag); c->bag[0] = (Slot){ item(25)[281], 0, 200, 0 }; c->bag[1] = (Slot){ 13, 0, 50, 0 }; for (int i = 2; i < 14; i++) c->bag[i] = (Slot){ 57, 0, 1, 0 }; c->bag[14] = (Slot){ 79, 0, 1, 0 }; c->bagpos = 0; }
     PRESS(260, TB_LOAD); AT(266, "Taste LADEN", c->reload > 0); PRESS(400, TB_GUN); AT(425, "Taste WAFFE", c->hand.id == 13);
     if (t == 430) n0 = c->lamp; PRESS(430, TB_LAMP); AT(436, "Taste LAMPE", c->lamp != (n0 != 0)); PRESS(440, TB_LAMP);
-    if (t == 450) { mode0 = s_mode; } PRESS(450, TB_VIEW); AT(456, "Taste ANSICHT", s_mode != mode0); PRESS(460, TB_VIEW); PRESS(470, TB_VIEW); AT(476, "dreimal: wieder wie zuvor", s_mode == mode0);
+    if (t == 450) { mode0 = s_mode; } PRESS(450, TB_VIEW); AT(456, "Taste ANSICHT", s_mode != mode0); PRESS(460, TB_VIEW); PRESS(470, TB_VIEW); AT(492, "die vierte zeigt nur die eigene Figur", s_mode != 3 || s_cur[(W.active + 1) & 3].y + s_cur[(W.active + 1) & 3].h <= 0); PRESS(492, TB_VIEW); AT(498, "viermal: wieder wie zuvor", s_mode == mode0);
     PRESS(500, TB_BAG); AT(506, "Taste INVENTAR", c->win == WIN_STORE && c->bagpos == 0);
     FIN(510, 4, 0, .5f, .75f); for (int k = 1; k < 11; k++) FIN(510 + k, 4, 1, .5f, .75f - k * .03f); FIN(522, 4, 2, .5f, .45f); if (t == 530) { n0 = c->bagpos; check(a, "Liste folgt dem Finger", n0 >= 4 && n0 <= 6); c->fitness = 20000; l = c->hand.id; a->ammo = l; }
     PRESS(535, TB_EAT); AT(541, "Taste BENUTZEN isst", c->fitness > 20000 && c->hand.id == a->ammo); PRESS(545, TB_CLOSE); AT(551, "Taste ZU", c->win == WIN_VIEW);
@@ -1662,7 +1682,7 @@ int main(int ac, char **av)
     for (int i = 1; i < ac; i++) {
         #define ARG(n) (!strcmp(av[i], n) && i + 1 < ac)
         if (ARG("--shot")) shot = av[++i]; else if (ARG("--data")) data = av[++i]; else if (ARG("--map")) map = atoi(av[++i]);
-        else if (ARG("--mode")) mode = atoi(av[++i]) % 3; else if (ARG("--size")) sscanf(av[++i], "%dx%d", &ww, &wh); else if (ARG("--at")) at = av[++i];
+        else if (ARG("--mode")) mode = atoi(av[++i]) & 3; else if (ARG("--size")) sscanf(av[++i], "%dx%d", &ww, &wh); else if (ARG("--at")) at = av[++i];
         else if (ARG("--steps")) steps = atoi(av[++i]); else if (ARG("--fire")) fire = atoi(av[++i]); else if (ARG("--schieben")) shove = atoi(av[++i]); else if (ARG("--ziehen")) tug = atoi(av[++i]); else if (ARG("--gren")) gren = atoi(av[++i]);
         else if (ARG("--pixel")) pixel = atoi(av[++i]); else if (ARG("--bench")) bench = atoi(av[++i]); else if (ARG("--autotest")) autot = atoi(av[++i]);
         else if (ARG("--team")) sscanf(av[++i], "%d,%d,%d,%d", &g_team[0], &g_team[1], &g_team[2], &g_team[3]); else if (ARG("--char")) who = atoi(av[++i]) & 3; else if (ARG("--others")) allat = av[++i]; else if (ARG("--win")) win0 = atoi(av[++i]); else if (ARG("--item")) give = atoi(av[++i]); else if (ARG("--lang")) g_lang = atoi(av[++i]) & 1;
@@ -1771,7 +1791,7 @@ int main(int ac, char **av)
     if (!autot && !test) { s_mode = 2; g_touch = true; }       /* the whole screen for one figure: the buttons would cover the views of the others */
 #endif
     FILE *cf = autot ? NULL : fopen(cfg, "r");      /* settings next to the program */
-    if (cf) { int m, px_, fx, la, vf, vm, a12, so, mo = 0, ff = 0, al = 0, kr = 1, kf = 0; if (fscanf(cf, "modus %d pixel %d effekte %d deutsch %d lautstaerke %d musik %d a1200 %d weich %d monster %d eigen %d nachladen %d kreuz %d farbe %d", &m, &px_, &fx, &la, &vf, &vm, &a12, &so, &mo, &ff, &al, &kr, &kf) >= 8) { s_mode = m % 3; pixel = px_ < 1 || px_ > 5 ? 1 : px_; W.fx = fx & 1; g_lang = la & 1; s_volfx = vf % 101; s_volmu = vm % 101; s_a1200 = a12; s_softpan = so; W.monmode = mo < 0 || mo > 2 ? 0 : mo; g_friendly = ff == 1; g_autoload = al == 1; s_cross = kr < 0 || kr > 2 ? 1 : kr; s_crosscol = kf < 0 || kf > 2 ? 0 : kf; int set_ = pixel > 1; if (fscanf(cf, " pixelwahl %d", &set_) != 1) set_ = pixel > 1; s_pixset = set_ != 0; touch_load(cf); } fclose(cf); }
+    if (cf) { int m, px_, fx, la, vf, vm, a12, so, mo = 0, ff = 0, al = 0, kr = 1, kf = 0; if (fscanf(cf, "modus %d pixel %d effekte %d deutsch %d lautstaerke %d musik %d a1200 %d weich %d monster %d eigen %d nachladen %d kreuz %d farbe %d", &m, &px_, &fx, &la, &vf, &vm, &a12, &so, &mo, &ff, &al, &kr, &kf) >= 8) { s_mode = m & 3; pixel = px_ < 1 || px_ > 5 ? 1 : px_; W.fx = fx & 1; g_lang = la & 1; s_volfx = vf % 101; s_volmu = vm % 101; s_a1200 = a12; s_softpan = so; W.monmode = mo < 0 || mo > 2 ? 0 : mo; g_friendly = ff == 1; g_autoload = al == 1; s_cross = kr < 0 || kr > 2 ? 1 : kr; s_crosscol = kf < 0 || kf > 2 ? 0 : kf; int set_ = pixel > 1; if (fscanf(cf, " pixelwahl %d", &set_) != 1) set_ = pixel > 1; s_pixset = set_ != 0; touch_load(cf); } fclose(cf); }
 #ifdef __APPLE__                                        /* screens with very fine dots: half as many for the view are still sharp, and four times faster */
     if (!autot && !cf && win) { int dw, dh; SDL_GL_GetDrawableSize(win, &dw, &dh); if ((double)dw * dh > 4.2e6) pixel = 2; }
 #endif
@@ -1811,8 +1831,9 @@ int main(int ac, char **av)
     if (game) front_wipe();                         /* self test: begins without saved games of its own */
     if (game || (!autot && !direct)) { front_open(F_TITLE); help = false; }
     while (run) {
+        if (guest()) { host_listen(false); if (!guest_listen() && !autot) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "SuperHiredGuns", g_err, win); if (guest() && front_screen() == F_TITLE) { net_close(); guest_over(); front_open(F_TITLE); } } else host_listen(front_screen() == F_NONE);
         Nav nav = { 0 };
-        const bool front = front_screen() != F_NONE;
+        const bool front = front_screen() != F_NONE;                    /* only now: a message may have opened or closed a page */
         Input in[4];
         bool hum[4] = { 0 };
         int relx = 0, rely = 0, dmap = 0, sw = 0, wheel = 0;
@@ -1824,8 +1845,6 @@ int main(int ac, char **av)
 #ifdef _WIN32
         bridge_step();
 #endif
-        if (guest()) { if (!guest_listen() && !autot) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "SuperHiredGuns", g_err, win); if (guest() && front_screen() == F_TITLE) { net_close(); guest_over(); front_open(F_TITLE); } } else host_listen(front_screen() == F_NONE);
-        if (front != (front_screen() != F_NONE)) continue;             /* a message has opened or closed a page */
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) run = false;
             else if (e.type == SDL_CONTROLLERDEVICEADDED) {
@@ -1856,7 +1875,7 @@ int main(int ac, char **av)
             }
             else if (front && e.type == SDL_KEYDOWN) {
                 s_pad = false; if (!autot) kbd = clock;
-                if (front_screen() == F_NET && front_type((int)e.key.keysym.sym)) continue;
+                if ((front_screen() == F_NET || front_screen() == F_CODE) && front_type((int)e.key.keysym.sym)) continue;
                 switch (e.key.keysym.sym) {
                 case SDLK_UP: case SDLK_w: nav.dy = -1; break;
                 case SDLK_DOWN: case SDLK_s: nav.dy = 1; break;
@@ -1919,7 +1938,7 @@ int main(int ac, char **av)
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE: if (help) help = false; else if (a->win) me->win = -1; else if (autot) run = false; else { capture(false, !autot); front_open(F_PAUSE); } break;
                 case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: { int n = e.key.keysym.sym - SDLK_1; if (s_cmd.on) s_cmd.to = commandable(n) && s_cmd.to != n ? n : -1; else sw = n + 10; break; }
-                case SDLK_TAB: s_mode = (s_mode + 1) % 3; info = 3; break;
+                case SDLK_TAB: nextview(); info = 3; break;
                 case SDLK_e: if (a->win == WIN_STORE) me->bagx = 1; else me->use = true; break;
                 case SDLK_t: me->force = true; break;
                 case SDLK_r: me->reload = true; break;
@@ -1982,7 +2001,7 @@ int main(int ac, char **av)
             memset(g_nav, 0, sizeof g_nav); for (int g = 0; g < GUESTS; g++) if (s_farpad[g] >= 0) there_ |= s_pads[s_farpad[g]].num == turn;
             if (!s_mirrored) g_here[1] = true;
             if (!guest()) for (int i = 0; i < 4; i++) if (s_pads[i].c && i != s_p1 && s_pads[i].num >= 2) g_here[s_pads[i].num] = true;
-            if (turn > 1 && there_ && !guest()) memset(&nav, 0, sizeof nav);                    /* somebody else's turn: the keyboard has to wait */
+            if (turn > 1 && there_ && !guest()) nav = (Nav){ .back = nav.back };                /* somebody else's turn: the keyboard has to wait, but can always go back */
             g_nav[1] = nav;
             bool look = autot || (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS);
             if (grab) capture(false, !autot);
@@ -2014,7 +2033,7 @@ int main(int ac, char **av)
                 if (d & BT(RIGHTSHOULDER)) v.dx = 1;
                 if (v.ok && num < 2 && i != s_p1) g_newpad = i;
                 if (num) { Nav *o = &g_nav[num]; o->dx += v.dx; o->dy += v.dy; o->ok |= v.ok; o->back |= v.back; o->x |= v.x; o->y |= v.y; o->start |= v.start; }
-                if (turn && there_ && num != turn && !guest()) continue;
+                if (turn && there_ && num != turn && !guest()) { if (num == 1) nav.back |= v.back; continue; }
                 if (v.ok) g_okpad = i;
                 if (v.dx) nav.dx = v.dx;
                 if (v.dy) nav.dy = v.dy;
@@ -2176,7 +2195,7 @@ int main(int ac, char **av)
             if (d & BIT(B)) { if (pc->win) q->win = -1; else if (cmdr) { s_cmd.pad = true; s_cmd.t = 0; } }
             if ((u & BIT(B)) && s_cmd.pad) cmd_release();
             if (d & BIT(RIGHTSTICK)) { if (bag) q->info = true; else pc->lamp = !pc->lamp; }
-            if ((d & BIT(LEFTSTICK)) && one) { s_mode = (s_mode + 1) % 3; info = 3; }
+            if ((d & BIT(LEFTSTICK)) && one) { nextview(); info = 3; }
             if (pc->win) {                          /* an open window: left and right leaf through the tabs, up and down through the things */
                 if (d & BIT(DPAD_RIGHT)) q->win = 1;
                 if (d & BIT(DPAD_LEFT)) q->win = 2;
@@ -2226,7 +2245,7 @@ int main(int ac, char **av)
     if (autot) for (int b = 0; b < 3; b++) { printf("Klang %s:", b == 0 ? "Chip" : b == 1 ? "Fast" : "Extra"); for (int i = 1; i < 32; i++) if (snd_count[b][i]) printf(" %d:%d", i, snd_count[b][i]); printf("\n"); }
     if (s_dev) SDL_CloseAudioDevice(s_dev);
     if (guest()) guest_over();
-    net_close();
+    net_close(); net_bye();
     if (!autot) { front_suspend(&W); savecfg(cfg, pixel); }      /* closing the window in a mission keeps it */
     SDL_GL_DeleteContext(ctx); SDL_DestroyWindow(win); SDL_Quit();
     return at_.fail != 0;

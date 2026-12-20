@@ -3,7 +3,7 @@
 #define HG_FRONT_H
 #include "hg.h"
 enum { G_TEST, G_CAMPAIGN, G_ACTION, G_TRAINING };
-enum { F_NONE, F_TITLE, F_KIND, F_LIST, F_TEAM, F_WORLD, F_ASK, F_BRIEF, F_PAUSE, F_FAILED, F_DONE, F_OUTRO, F_SLOTS, F_OPTIONS, F_PLAYERS, F_JOIN, F_WHO, F_KEYS, F_NET, F_NETWAIT, F_COUNT };                         /* F_KEYS: arranging the finger buttons; they are drawn by touch.c */
+enum { F_NONE, F_TITLE, F_KIND, F_LIST, F_TEAM, F_WORLD, F_ASK, F_BRIEF, F_PAUSE, F_FAILED, F_DONE, F_OUTRO, F_SLOTS, F_OPTIONS, F_PLAYERS, F_JOIN, F_WHO, F_KEYS, F_NET, F_NETWAIT, F_CODE, F_COUNT };                         /* F_KEYS: arranging the finger buttons; they are drawn by touch.c */
 enum { C_NONE, C_QUIT, C_PLAY, C_RESUME, C_LOADED, C_TEST, C_HELP, C_OPTIONS, C_FIRST, C_SEAT, C_SWAP };            /* what the main program has to do */
 typedef struct { bool dead; int physique, agility, experience, kills; Slot hand, bag[BAG]; } Member;
 typedef struct { int kind, team[4], place, dest, missions, fallen, carry; bool seen[48]; Member m[4]; } Game;     /* carry = the members bring what they had */
@@ -23,12 +23,14 @@ void front_open(int screen);
 int  front_screen(void);
 bool front_behind(void);                        /* pause: the mission stands behind the menu */
 void front_tap(float x, float y, Nav *n);       /* mouse or finger on the last picture drawn: chooses what lies there */
-bool front_spot(int kind, int val, float *x, float *y);                         /* for the self test: where to tap; kind 0 entry, 1 step, 2 undo, 3 ok, 4 place on the map */
+bool front_spot(int kind, int val, float *x, float *y);                         /* for the self test: where to tap; kind 0 entry, 1 step, 2 undo, 3 ok, 4 place on the map; FS_INET the row with the internet code */
+enum { FS_INET = 100 };
 void front_hint(const char *t);
 /* other machines: the pages on which everybody takes part are shown there too, with the same numbers */
 extern int g_me;                                /* number of the player at this machine, 0 = has no seat yet */
 extern bool g_away[5];                          /* players who sit at another machine, seen from this one */
 enum { MIRROR = 2048 };                         /* room for front_state() */
+int front_expected(void);                       /* players the code is meant for, all together */
 bool front_shared(void);                        /* is this one of those pages? */
 size_t front_state(void *o, int you);           /* host */
 bool front_mirror(const void *d, size_t n);     /* guest: shows the page of the host */

@@ -20,3 +20,19 @@ int pick_files(const char *title, const char *text, const char *ask, char *buf, 
     if (s_n < 0) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, SDL_GetError(), NULL); return 0; }       /* neither a portal nor zenity: the files can still be put beside the program */
     return s_n;
 }
+
+/* ---------------------------------------------------------------- one POST by HTTPS for wan.c: libcurl of the system, which nearly every desktop has; the status, 0 = no answer */
+#include <dlfcn.h>
+typedef struct { char *p; int n, size; } Got;
+static size_t more(char *d, size_t a, size_t b, void *u) { Got *g = u; size_t n = a * b, k = n; if ((int)k > g->size - 1 - g->n) k = (size_t)(g->size - 1 - g->n); memcpy(g->p + g->n, d, k); g->n += (int)k; return n; }
+int hg_https(const char *url, const char *body, char *out, int size)
+{
+    static const char *const L[] = { "libcurl.so.4", "libcurl-gnutls.so.4", "libcurl-nss.so.4" }; void *h = NULL; long st = 0; Got g = { out, 0, size }; out[0] = 0;
+    for (int i = 0; i < 3 && !h; i++) h = dlopen(L[i], RTLD_NOW | RTLD_LOCAL);
+    if (!h) return 0;
+    void *(*init)(void) = (void *(*)(void))dlsym(h, "curl_easy_init"); int (*opt)(void *, int, ...) = (int (*)(void *, int, ...))dlsym(h, "curl_easy_setopt"), (*run)(void *) = (int (*)(void *))dlsym(h, "curl_easy_perform"), (*info)(void *, int, ...) = (int (*)(void *, int, ...))dlsym(h, "curl_easy_getinfo"); void (*end)(void *) = (void (*)(void *))dlsym(h, "curl_easy_cleanup");
+    void *c = init && opt && run && info && end ? init() : NULL; if (!c) return 0;
+    opt(c, 10002, url); opt(c, 10015, body); opt(c, 20011, more); opt(c, 10001, (void *)&g); opt(c, 13, 12L); opt(c, 78, 6L); opt(c, 99, 1L); opt(c, 10018, "SuperHiredGuns");        /* URL, POSTFIELDS, WRITEFUNCTION, WRITEDATA, TIMEOUT, CONNECTTIMEOUT, NOSIGNAL, USERAGENT */
+    if (run(c) == 0) info(c, 0x200002, &st);                                              /* RESPONSE_CODE */
+    end(c); out[g.n] = 0; return (int)st;
+}

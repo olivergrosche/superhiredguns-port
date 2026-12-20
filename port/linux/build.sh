@@ -16,7 +16,7 @@ if [ ! -f "$LIB" ]; then
 fi
 python3 embed.py
 W="-Wall -Wextra -Wno-missing-field-initializers -Wno-sign-compare -Wno-unused-const-variable -Wno-misleading-indentation -Wno-format-truncation -Wno-unused-result"; P=()
-for f in src/main.c src/gfx.c src/world.c src/monster.c src/orders.c src/gear.c src/block.c src/front.c src/touch.c src/items.c src/win.c src/sound.c src/data.c src/text.c src/import.c src/net.c src/sync.c sdl3/sdl3.c linux/pick.c; do
+for f in src/main.c src/gfx.c src/world.c src/monster.c src/orders.c src/gear.c src/block.c src/front.c src/touch.c src/items.c src/win.c src/sound.c src/data.c src/text.c src/import.c src/net.c src/wan.c src/sync.c sdl3/sdl3.c linux/pick.c; do
   o="$O/o/$(basename "$f").o"; $CC -c "${OPT[@]}" -std=gnu11 $W -Isdl3 -I"$S/include" -I"$Z" "$f" -o "$o" & P+=("$o"); done
 for f in adler32 compress crc32 deflate inffast inflate inftrees trees uncompr zutil; do o="$O/o/z_$f.o"; $CC -c "${OPT[@]}" -w -DHAVE_UNISTD_H -I"$Z" "$Z/$f.c" -o "$o" & P+=("$o"); done; wait
 for o in "${P[@]}"; do [ -f "$o" ] || { echo "NICHT GEBAUT: $o"; exit 1; }; done

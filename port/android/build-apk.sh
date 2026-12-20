@@ -20,7 +20,7 @@ LINK+=(--rename-manifest-package "${HG_PACKAGE:-${HG_ID:-org.super7.superhiredgu
 rm -rf "$A/out/build"; mkdir -p "$B/lib/arm64-v8a" "$B/classes" "$B/assets"
 (cd "$P" && py -3 -I embed.py)
 W="-Wall -Wextra -Wno-missing-field-initializers -Wno-sign-compare -Wno-unused-const-variable"; O=()
-for f in main gfx world monster orders gear block front touch items win sound data text import net sync; do
+for f in main gfx world monster orders gear block front touch items win sound data text import net wan sync; do
   D=(); [ "$f" = main ] && D=(-Dmain=hg_main)
   "$CC" -c -O2 -std=gnu11 -fsigned-char -fPIC $W "${DEF[@]}" "${D[@]}" -I"$A/sdl" "$P/src/$f.c" -o "$B/$f.o" & O+=("$B/$f.o")
 done

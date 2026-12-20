@@ -245,7 +245,7 @@ static const struct { const char *title; Entry e[6]; } LIST[5] = {
 static int s_pages, s_page4[4];
 static int s_scr, s_from, s_sel, s_page, s_n, s_cur, s_outpage, s_picno = -1;
 static float s_t, s_cx, s_cy, s_sx, s_sy, s_roll, s_note;
-static bool s_saving, s_late;
+static bool s_saving, s_late, s_padhint; static char s_cin[8];          /* s_padhint: a controller is in use; s_cin: code typed so far */
 static char s_msg[80];
 typedef struct { bool on, inside, dead[4]; int kind, place, missions, team[4]; } Slotinfo;
 static Slotinfo s_slot[6], s_go;
@@ -258,7 +258,9 @@ static const uint16_t PINK[5][16] = { ALL(0x79b), ALL(0xda3), ALL(0x5bd), ALL(0x
 int g_me = 1; bool g_away[5];
 typedef struct { int scr, from, sel, page, n, cur, outpage, pages, page4[4], saving, late, players, own[4], whocur[5], you; bool here[5]; float t, cx, cy, roll, note; char msg[80]; Game game; } Mirror;
 _Static_assert(sizeof(Mirror) <= MIRROR, "front_state() needs more room");
-bool front_shared(void) { return s_scr == F_JOIN || s_scr == F_TEAM || s_scr == F_WORLD || s_scr == F_ASK || s_scr == F_BRIEF || s_scr == F_WHO || s_scr == F_DONE || s_scr == F_FAILED || s_scr == F_OUTRO; }
+static bool common(int s) { return s == F_JOIN || s == F_TEAM || s == F_WORLD || s == F_ASK || s == F_BRIEF || s == F_WHO || s == F_DONE || s == F_FAILED || s == F_OUTRO; }
+static bool s_anybody;                          /* the code was asked for in the middle of a game: for as many as there are figures, not only for those expected */
+bool front_shared(void) { return common(s_scr); }
 size_t front_state(void *o, int you)
 {
     Mirror m = { .scr = s_scr, .from = s_from, .sel = s_sel, .page = s_page, .n = s_n, .cur = s_cur, .outpage = s_outpage, .pages = s_pages, .saving = s_saving, .late = s_late, .players = g_players, .you = you, .t = s_t, .cx = s_cx, .cy = s_cy, .roll = s_roll, .note = s_note, .game = g_game };
@@ -270,7 +272,7 @@ static void truth(bool *b) { uint8_t v; memcpy(&v, b, 1); *b = v != 0; }        
 bool front_mirror(const void *d, size_t n)
 {
     Mirror m; if (n != sizeof m) return false;
-    memcpy(&m, d, n); bool ok = within(m.scr, 0, F_COUNT - 1) && within(m.from, 0, F_COUNT - 1) && within(m.sel, 0, 20) && within(m.page, 0, 4) && within(m.n, 0, 4) && within(m.cur, 0, 47) && within(m.outpage, 0, 5) && within(m.pages, 0, 4) && within(m.players, 1, 4) && within(m.you, 0, 4)
+    memcpy(&m, d, n); bool ok = common(m.scr) && within(m.from, 0, F_COUNT - 1) && within(m.sel, 0, 20) && within(m.page, 0, 4) && within(m.n, 0, 4) && within(m.cur, 0, 47) && within(m.outpage, 0, 5) && within(m.pages, 0, 4) && within(m.players, 1, 4) && within(m.you, 0, 4)
         && within(m.game.place, 0, 47) && within(m.game.dest, 0, 47) && within(m.game.kind, 0, 3) && fabsf(m.cx) < 999 && fabsf(m.cy) < 999 && m.roll >= 0 && m.roll <= 12 && m.t >= 0;
     if (m.scr == F_TEAM) ok = ok && m.cur < 12;
     for (int i = 0; i < 4; i++) ok = ok && within(m.page4[i], 0, 11) && within(m.own[i], 0, 4) && within(m.game.team[i], 0, 11);
@@ -297,6 +299,8 @@ int front_seat(void)
     if (s_scr == F_WHO) for (int p = 2; p < 5; p++) if (!g_here[p]) { g_here[p] = true; s_whocur[p] = 0; return p; }
     return 0;
 }
+int front_expected(void) { return s_anybody || g_players < 2 ? 4 : g_players; }
+static void letworld(void) { if (net_worldly() && !net_worldfail()) net_world(false); else { s_anybody = s_scr == F_WHO; net_world(true); } s_t = 0; }               /* the same for the internet, with a code */
 static void letin(void) { if (net_mode() == NET_HOST) net_close(); else net_open(); s_t = 0; }          /* on the pages where players meet: lets those from other machines in, or not */
 int front_turn(void) { return s_scr == F_TEAM && g_players > 1 && s_n < 4 ? (g_own[s_n] ? g_own[s_n] : 1) : 0; }
 static int gone(int c) { return g_game.carry && g_game.m[c].dead; }
@@ -304,7 +308,7 @@ static int has(int p) { int n = 0; for (int c = 0; c < 4; c++) n += g_own[c] == 
 static void hint(const char *t) { snprintf(s_msg, sizeof s_msg, "%s", tr(t)); s_note = 2.5f; }
 void front_hint(const char *t) { hint(t); s_note = 5; }
 bool g_touch;
-enum { H_PICK, H_STEP, H_UNDO, H_OK, H_MAP, H_NET, H_WHO };          /* places on the picture that can be tapped, noted while drawing */
+enum { H_PICK, H_STEP, H_UNDO, H_OK, H_MAP, H_NET, H_WHO, H_INET };          /* places on the picture that can be tapped, noted while drawing */
 static struct { int x, y, w, h, kind, val; } s_hot[40];
 static int s_nhot, s_ox, s_oy, s_mapm = 1; static float s_s = 1;
 static float s_mapx, s_mapy, s_mapbottom;
@@ -329,7 +333,9 @@ void front_open(int screen)
     if (screen == F_TITLE) { g_game.kind = G_TEST; s_goslot = slotread(6, &s_go) ? 6 : slotread(0, &s_go) ? 0 : -1; }
     if (screen == F_PLAYERS) s_sel = lim(lim(g_pads, 1, 4) + net_guests(), 1, 4) - 1;
     if (screen == F_NET) ipfile(false);
+    if (screen == F_CODE) { s_cin[0] = 0; s_sel = 4; }
     if (screen == F_WHO) {
+        s_anybody = true;                       /* from here on the code is for as many as there are figures */
         if (!has(1)) for (int c = 0; c < 4; c++) if (!gone(c) && g_own[c] < 2) { g_own[c] = 1; break; }
         for (int p = 1; p < 5; p++) { s_whocur[p] = p - 1; for (int c = 3; c >= 0; c--) if (g_own[c] == p) s_whocur[p] = c; }
     }
@@ -340,7 +346,7 @@ int front_goal(void) { return g_game.kind == G_TEST ? 0 : g_game.dest < 1 || (si
 int front_song(void)
 {
     switch (s_scr == F_SLOTS || s_scr == F_OPTIONS || s_scr == F_WHO || s_scr == F_KEYS ? s_from : s_scr) {
-    case F_TITLE: case F_KIND: case F_LIST: case F_PLAYERS: case F_JOIN: case F_NET: case F_NETWAIT: return 0;
+    case F_TITLE: case F_KIND: case F_LIST: case F_PLAYERS: case F_JOIN: case F_NET: case F_NETWAIT: case F_CODE: return 0;
     case F_TEAM: return 1;
     case F_WORLD: case F_ASK: case F_DONE: return 2;
     case F_BRIEF: { int n = g_game.dest ? rec(g_game.dest)[528] : 0; return n >= 1 && n <= 5 ? 2 + n : 3; }
@@ -479,9 +485,20 @@ bool front_load(World *w, int slot)
 /* ---- playing over the network: open one's own game, or join one that was found or whose address was typed */
 static char s_ip[48];
 static void ipfile(bool put_) { char p[700]; snprintf(p, sizeof p, "%s/netzadresse.txt", s_dir); FILE *f = fopen(p, put_ ? "w" : "r"); if (!f) return; if (put_) fprintf(f, "%s\n", s_ip); else if (fscanf(f, "%47s", s_ip) != 1) s_ip[0] = 0; fclose(f); }
-static int netrows(void) { const NetGame *g; return net_games(&g) + 1; }
+static int netrows(void) { const NetGame *g; return net_games(&g) + 1 + net_meets(); }
+/* the code of a game in the internet: six digits, with a pad of keys for fingers and controllers: 1 2 3 / 4 5 6 / 7 8 9 / erase 0 */
+static void digit(int c)
+{
+    const size_t n = strlen(s_cin); if (net_coming()) return;
+    if (c < 0) { if (n) s_cin[n - 1] = 0; return; }
+    if (n < 6) { s_cin[n] = (char)('0' + c); s_cin[n + 1] = 0; if (n == 5 && !net_joincode(s_cin)) s_cin[0] = 0; }          /* the last one starts the search */
+    else { s_cin[0] = (char)('0' + c); s_cin[1] = 0; }                                   /* after a try: a new code */
+}
+static void padkey(int k) { if (k == 9) digit(-1); else if (k != 11) digit(k == 10 ? 0 : k + 1); }
 bool front_type(int c)
 {
+    if (s_scr == F_CODE) { if (c == 8) digit(-1); else if (c >= '0' && c <= '9') digit(c - '0'); else return false; return true; }
+    if (s_scr != F_NET) return false;
     const int last = netrows() - 1; const size_t n = strlen(s_ip);
     if (s_scr != F_NET) return false;
     if ((c >= '0' && c <= '9') || c == '.') s_sel = last; else if (s_sel != last || !((c >= 'a' && c <= 'z') || c == '-' || c == 8)) return false;
@@ -525,6 +542,7 @@ void front_tap(float x, float y, Nav *n)
         case H_UNDO: n->x = true; break;
         case H_OK: n->ok = true; break;
         case H_NET: n->y = true; break;
+        case H_INET: n->x = true; break;
         case H_WHO: n->pick = 1 + s_hot[i].val; n->ok = true; break;
         }
         return;
@@ -533,6 +551,7 @@ void front_tap(float x, float y, Nav *n)
 }
 bool front_spot(int kind, int val, float *x, float *y)
 {
+    if (kind == FS_INET) kind = H_INET;
     if (kind == H_MAP) { *x = s_mapx + px(val) * s_mapm; *y = s_mapy + py(val) * s_mapm; return *y < s_mapbottom; }
     for (int i = s_nhot - 1; i >= 0; i--) if (s_hot[i].kind == kind && s_hot[i].val == val) { *x = s_ox + (s_hot[i].x + s_hot[i].w * .5f) * s_s; *y = s_oy + (s_hot[i].y + s_hot[i].h * .5f) * s_s; return true; }
     return false;
@@ -575,18 +594,20 @@ int front_step(World *w, const Nav *n, float dt)
         if (n->back) { front_open(g_game.kind == G_CAMPAIGN ? F_KIND : F_LIST); break; }
         if ((k = menu(n, 4)) < 0) break;
         k = lim(k, lim(net_guests(), 0, 3), 3);                /* whoever is connected takes part */
-        g_players = k + 1; memcpy(g_own, OWN[k], sizeof g_own); memset(g_here, 0, sizeof g_here); g_here[1] = true;
+        s_anybody = false; g_players = k + 1; memcpy(g_own, OWN[k], sizeof g_own); memset(g_here, 0, sizeof g_here); g_here[1] = true;
         front_open(k ? F_JOIN : F_TEAM);
         return C_FIRST;
     case F_JOIN:
         if (n->back) { front_open(F_PLAYERS); break; }
         if (n->y) { letin(); break; }
+        if (n->x && net_meets()) { letworld(); break; }
         if ((k = vacancy())) { if (g_newpad < 0) break; g_seat = k; s_t = 0; return C_SEAT; }
         if (s_t > .8f) front_open(F_TEAM);
         break;
     case F_WHO: {
         bool done = n->start, all = true;
         if (n->y) { letin(); break; }
+        if (n->x && net_meets()) { letworld(); break; }
         if (g_newpad >= 0) for (int p = 2; p < 5; p++) if (!g_here[p]) { g_seat = p; s_whocur[p] = 0; return C_SEAT; }
         for (int p = 1; p < 5; p++) {
             const Nav *v = &g_nav[p]; int *c = &s_whocur[p]; char t[60];
@@ -660,17 +681,23 @@ int front_step(World *w, const Nav *n, float dt)
         if (k == 7) { front_suspend(w); front_open(F_TITLE); }              /* kept, "Weiterspielen" leads back */
         break;
     case F_NET: {
-        const NetGame *g; net_search(); const int c = net_games(&g);
-        if (s_sel > c) s_sel = c;
+        const NetGame *g; net_search(); const int c = net_games(&g), far_ = net_meets();
+        if (s_sel > c + far_) s_sel = c + far_;
         if (n->back) { net_close(); front_open(F_KIND); s_sel = 3; break; }
-        if ((k = menu(n, c + 1)) < 0) break;
+        if ((k = menu(n, c + far_ + 1)) < 0) break;
         if (k < c) net_join(g[k].addr);
+        else if (far_ && k == c) front_open(F_CODE);
         else if (*s_ip) { ipfile(true); net_join(s_ip); } else hint("Adresse mit der Tastatur eingeben");
         break; }
     case F_NETWAIT: if (n->back) { net_close(); front_open(F_NET); } break;
+    case F_CODE: {
+        if (n->back) { if (net_mode() == NET_GUEST) net_close(); else { front_open(F_NET); s_sel = netrows() - 2; } break; }
+        int x = s_sel % 3, y = s_sel / 3; x = (x + (n->dx > 0) - (n->dx < 0) + 3) % 3; y = (y + (n->dy > 0) - (n->dy < 0) + 4) % 4; s_sel = y * 3 + x; if (s_sel == 11) s_sel = n->dx < 0 || n->dy < 0 ? 10 : n->dx > 0 ? 9 : 10;
+        if (n->x) digit(-1); else if (n->ok) padkey(s_sel);
+        break; }
     case F_KEYS: if (n->back || n->start || n->ok) { s_scr = F_OPTIONS; s_t = 2; s_sel = OPT_KEYS; } break;
     case F_OPTIONS: {
-        static const int MAX[OPT_COUNT] = { 2, 5, 2, 2, 1, 1, 100, 100, 1, 1, 2, 1, 1, 0 };
+        static const int MAX[OPT_COUNT] = { 3, 5, 2, 2, 1, 1, 100, 100, 1, 1, 2, 1, 1, 0 };
         k = menu(n, opts() + 1); if (k >= 0 && k == opts()) k = OPT_COUNT;
         if (n->back || n->start || k == OPT_COUNT) { s_scr = s_from; s_t = 2; s_sel = s_from == F_TITLE ? 3 + (s_goslot >= 0) : g_game.kind == G_TEST ? 2 : 4; break; }
         if ((k < 0 && !n->dx) || s_sel >= opts()) break;
@@ -828,6 +855,14 @@ static void netrow(int y)                                       /* the host: sha
     fill(s_w / 2 - 300, y, 600, 26, 0x1A1008, 220); box(s_w / 2 - 300, y, 600, 26, open ? 0x66CCFF : 0x604838); hot(s_w / 2 - 300, y, 600, 26, H_NET, 0);
     if (open) snprintf(r, sizeof r, tr("Im Netzwerk offen unter %s, verbunden: %d"), net_address(), net_guests()); else snprintf(r, sizeof r, "%s", tr("Auch Spieler von anderen Geräten hereinlassen"));
     mid(&s_low, r, s_w / 2, y + 5, open ? GOLD : BLUE, 256);
+    if (net_meets()) {
+        const char *c = net_code(); const bool has_ = *c != 0, bad = net_worldfail(); char q[150]; y += 30;
+        fill(s_w / 2 - 300, y, 600, 26, 0x1A1008, 220); box(s_w / 2 - 300, y, 600, 26, has_ ? 0x66CCFF : 0x604838); hot(s_w / 2 - 300, y, 600, 26, H_INET, 0);
+        if (has_) snprintf(q, sizeof q, tr("Internet-Code: %.3s %.3s"), c, c + 3); else if (net_worldly() && !bad) snprintf(q, sizeof q, "%s", tr(net_note()));
+        else { snprintf(r, sizeof r, "%s", tr(bad ? net_note() : "Auch übers Internet, mit einem Code")); if (g_touch && !s_padhint) snprintf(q, sizeof q, "%s", r); else snprintf(q, sizeof q, "%s: %s", s_padhint ? "X" : tr("Rücktaste"), r); }
+        mid(&s_low, q, s_w / 2, y + 5, has_ ? GOLD : BLUE, 256);
+        if (has_ && s_note <= 0) { mid(&s_low, "Dort: Neues Spiel starten, Im Netzwerk mitspielen, Internet-Code.", s_w / 2, y + 34, BLUE, 200); return; }
+    }
     if (s_note <= 0 && open && net_barred()) mid(&s_low, "macOS sperrt das Netzwerk: Datenschutz & Sicherheit, Lokales Netzwerk.", s_w / 2, y + 34, GOLD, 256);
     else if (s_note <= 0) mid(&s_low, open ? "Dort: Neues Spiel starten, Im Netzwerk mitspielen." : *net_note() ? net_note() : "Weitere Spieler: mit einem Controller oder übers Netzwerk.", s_w / 2, y + 34, BLUE, 200);
 }
@@ -896,7 +931,7 @@ static void slots(void)
 static void options(void)
 {
     static const char *const N[OPT_COUNT + 1] = { "Ansicht", "Pixelgröße", "Fadenkreuz", "Fadenkreuzfarbe", "Effekte", "Sprache", "Lautstärke Effekte", "Lautstärke Musik", "Klangbild", "Stereo", "Monster", "Eigenbeschuss", "Automatisch nachladen", "Tasten für die Finger", "Zurück" },
-        *const V[OPT_COUNT][3] = { { "Vier gleich große", "Eine groß, drei klein", "Vollbild" }, { 0 }, { "Punkt", "Kleines Kreuz", "Größeres Kreuz" }, { "Weiß", "Grün", "Rot" }, { "aus", "an" }, { "English", "Deutsch" }, { 0 }, { 0 }, { "Amiga 500, warm", "Amiga 1200, hell" },
+        *const V[OPT_COUNT][4] = { { "Vier gleich große", "Eine groß, drei klein", "Vollbild, drei klein", "Vollbild, nur eine" }, { 0 }, { "Punkt", "Kleines Kreuz", "Größeres Kreuz" }, { "Weiß", "Grün", "Rot" }, { "aus", "an" }, { "English", "Deutsch" }, { 0 }, { 0 }, { "Amiga 500, warm", "Amiga 1200, hell" },
             { "Wie am Amiga", "Weich, für Kopfhörer" }, { "Wie im Original", "Leicht, ein Viertel Schaden", "Friedlich" }, { "aus", "an, wie im Original" }, { "aus, wie im Original", "an" }, { "anordnen ..." } };
     const int rows = opts() + 1, pitch = lim((s_h - FOOT - 46) / rows, 18, 30), x = s_w / 2 - 290, y0 = lim((s_h - FOOT - 46 - rows * pitch) / 2, 0, 999);       /* as airy as the window allows */
     char t[80];
@@ -985,7 +1020,7 @@ void front_draw(const World *w, int W, int H, bool pad)
         *const PAUSE[9] = { "Weiterspielen", "Steuerung", "Spiel speichern", "Spiel laden", "Optionen", "Wer spielt wen?", "Nochmals versuchen", "Einsatz abbrechen", "Hauptmenü" }, *const SHORT[4] = { "Weiterspielen", "Steuerung", "Optionen", "Hauptmenü" },
         *const AGAIN[3] = { "Nochmals versuchen", "Spiel laden", "Hauptmenü" };
     const char *OK = pad ? "A" : tr(g_touch ? "Tippen" : "Enter"), *BACK = pad ? "B" : tr(g_touch ? "Zurück-Geste" : "Esc");
-    float s = fminf(W / 640.f, H / 440.f); const int scr = s_scr;                 /* whole numbers, except in small windows */
+    s_padhint = pad; float s = fminf(W / 640.f, H / 440.f); const int scr = s_scr;                 /* whole numbers, except in small windows */
     s = s >= 2 ? fminf(floorf(s), 12) : fmaxf(s, 1);
     char t[200] = "";
     s = fmaxf(s, fmaxf((float)W / CWMAX, (float)H / CHMAX));
@@ -1066,20 +1101,29 @@ void front_draw(const World *w, int W, int H, bool pad)
         if (s_t > 1) { fill(s_w / 2 - 170, 24, 340, 144, 0, 110); items(AGAIN, 3, 30, 44); }
         break;
     case F_NET: {
-        const NetGame *g; const int c = net_games(&g), y0 = cy - 60; char r[120];
+        const NetGame *g; const int c = net_games(&g), far_ = net_meets(), y0 = cy - 60; char r[120];
         bars(130); mid(&s_mid, "Im Netzwerk mitspielen", s_w / 2, cy - 172, CHROME, 200);
         mid(&s_low, "Das andere Gerät wählt mehrere Mitspieler und öffnet dort das Netzwerk.", s_w / 2, cy - 112, SOFT, 256);
-        for (int i = 0; i < c + 1; i++) {
+        for (int i = 0; i < c + far_ + 1; i++) {
             const int y = y0 + i * 30; const bool on = i == s_sel;
             if (i < c) snprintf(r, sizeof r, tr("Beitreten: %s  (%s)"), g[i].name, g[i].addr);
+            else if (far_ && i == c) snprintf(r, sizeof r, "%s", tr("Mit einem Internet-Code beitreten"));
             else snprintf(r, sizeof r, tr("Beitreten über Adresse: %s%s"), s_ip, on && fmodf(s_t, 1) < .5f ? "_" : "");
             fill(s_w / 2 - 290, y, 580, 26, on ? 0x6A4420 : 0x1A1008, 220); if (on) box(s_w / 2 - 290, y, 580, 26, 0xFFDFCC);
             put(&s_low, r, s_w / 2 - 280, y + 5, on ? WHITE : BLUE, 256); hot(s_w / 2 - 290, y, 580, 30, H_PICK, i);
         }
-        if (net_barred()) { mid(&s_low, "macOS lässt das Spiel nicht ins Netzwerk: Systemeinstellungen,", s_w / 2, y0 + (c + 1) * 30 + 12, GOLD, 256); mid(&s_low, "Datenschutz & Sicherheit, Lokales Netzwerk, SuperHiredGuns einschalten.", s_w / 2, y0 + (c + 1) * 30 + 32, GOLD, 256); }
-        else if (*net_note()) mid(&s_low, net_note(), s_w / 2, y0 + (c + 1) * 30 + 12, GOLD, 256);
-        else if (!c) mid(&s_low, "Im Heimnetz ist noch kein offenes Spiel zu sehen.", s_w / 2, y0 + (c + 1) * 30 + 12, BLUE, 256);
+        if (net_barred()) { mid(&s_low, "macOS lässt das Spiel nicht ins Netzwerk: Systemeinstellungen,", s_w / 2, y0 + (c + far_ + 1) * 30 + 12, GOLD, 256); mid(&s_low, "Datenschutz & Sicherheit, Lokales Netzwerk, SuperHiredGuns einschalten.", s_w / 2, y0 + (c + far_ + 1) * 30 + 32, GOLD, 256); }
+        else if (*net_note()) mid(&s_low, net_note(), s_w / 2, y0 + (c + far_ + 1) * 30 + 12, GOLD, 256);
+        else if (!c) mid(&s_low, "Im Heimnetz ist noch kein offenes Spiel zu sehen.", s_w / 2, y0 + (c + far_ + 1) * 30 + 12, BLUE, 256);
         snprintf(t, sizeof t, tr("%s: auswählen     %s: zurück"), OK, BACK);
+        break; }
+    case F_CODE: {
+        bars(130); mid(&s_mid, "Internet-Code eingeben", s_w / 2, cy - 172, CHROME, 200); const size_t z = strlen(s_cin); const bool busy = net_coming();
+        for (int i = 0; i < 6; i++) { const int x = s_w / 2 - 138 + i * 44 + (i > 2) * 16; char d[2] = { i < (int)z ? s_cin[i] : 0, 0 }; fill(x, cy - 112, 38, 34, 0x1A1008, 230); box(x, cy - 112, 38, 34, i == (int)z && !busy ? 0xFFDFCC : 0x604838); if (*d) mid(&s_low, d, x + 19, cy - 103, GOLD, 256); else if (i == (int)z && fmodf(s_t, 1) < .5f) mid(&s_low, "_", x + 19, cy - 103, WHITE, 256); }
+        for (int k = 0; k < 11 && !busy; k++) { const int x = s_w / 2 - 150 + k % 3 * 102, y = cy - 62 + k / 3 * 44; const bool on = k == s_sel && !(g_touch && !pad); char d[12]; if (k == 9) snprintf(d, sizeof d, "%s", tr("löschen")); else snprintf(d, sizeof d, "%d", k == 10 ? 0 : k + 1);
+            fill(x, y, 96, 38, on ? 0x6A4420 : 0x1A1008, 225); box(x, y, 96, 38, on ? 0xFFDFCC : 0x604838); mid(&s_low, d, x + 48, y + 11, on ? WHITE : SOFT, 256); hot(x, y, 96, 38, H_PICK, k); }
+        if (*net_note()) mid(&s_low, net_note(), s_w / 2, busy ? cy : cy + 122, GOLD, 256); else mid(&s_low, "Spieler 1 sieht ihn auf der Seite \"Wer spielt mit?\".", s_w / 2, cy + 122, BLUE, 256);
+        if (busy) snprintf(t, sizeof t, tr("%s: abbrechen"), BACK); else snprintf(t, sizeof t, tr("%s: auswählen     %s: zurück"), OK, BACK);
         break; }
     case F_NETWAIT: bars(130); mid(&s_mid, "Verbunden", s_w / 2, cy - 60, CHROME, 256); mid(&s_low, "Es geht los, sobald Spieler 1 so weit ist.", s_w / 2, cy, BLUE, 256); snprintf(t, sizeof t, tr("%s: Verbindung trennen"), BACK); break;
     case F_DONE: bars(110); results(w, cy); snprintf(t, sizeof t, tr("%s: weiter"), OK); break;
