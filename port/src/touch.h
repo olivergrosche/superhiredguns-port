@@ -22,6 +22,7 @@ bool touch_spot(int button, float *x, float *y);                                
 void touch_arrange(float w, float h);                                                          /* instead of touch_layout(), every picture of that page */
 bool touch_arranged(void);                                                                     /* the button that ends the page was pressed */
 void touch_default(void);
+extern float g_touchsize;                                                                      /* 1 on tablets; more on phones, where the same part of the screen is smaller than a thumb */
 #include <stdio.h>
 void touch_save(FILE *f); void touch_load(FILE *f);                                            /* one line per button that was moved */
 #endif

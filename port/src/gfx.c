@@ -30,7 +30,8 @@ static GLuint s_tex[12], s_fbo[6], s_ftex[6], s_depth, s_vao0, s_vao[4], s_vbo[4
 static int s_fw, s_fh;
 typedef struct { GLuint id; } Prog;
 static Prog P_world, P_sprite, P_part, P_water, P_field, P_bright, P_blur, P_final, P_ui, P_flash, P_gun, P_star;
-static GLuint s_ptex[14];
+enum { PICTURES = 16 };
+static GLuint s_ptex[3][PICTURES];                                 /* each picture in three places in turn: writing over one the card is still reading would wait for it (a third of the time on a Mac) */
 
 #ifdef __ANDROID__
 bool g_es = true;
@@ -71,7 +72,7 @@ bool gfx_init(void *(*gp)(const char *))
         !prog(&P_field, C, SH_water_vert, C, SH_field_frag, "field") || !prog(&P_bright, "", SH_full_vert, "", SH_bright_frag, "bright") ||
         !prog(&P_blur, "", SH_full_vert, "", SH_blur_frag, "blur") || !prog(&P_final, "", SH_full_vert, "", SH_final_frag, "final") ||
         !prog(&P_ui, "", SH_ui_vert, "", SH_ui_frag, "ui") || !prog(&P_flash, "", SH_flash_vert, "", SH_flash_frag, "flash") || !prog(&P_gun, "", SH_flash_vert, C, SH_gun_frag, "gun") || !prog(&P_star, "", SH_flash_vert, "", SH_star_frag, "star")) return false;
-    glGenTextures(14, s_ptex);
+    glGenTextures(3 * PICTURES, s_ptex[0]);
     glGenTextures(12, s_tex); glGenTextures(6, s_ftex); pGenFramebuffers(6, s_fbo); pGenRenderbuffers(1, &s_depth);
     pGenVertexArrays(1, &s_vao0); pGenVertexArrays(4, s_vao); pGenBuffers(4, s_vbo);
     static const int NA[4] = { 4, 3, 2, 2 };                    /* sprites, particles, water and fields, ui */
@@ -107,7 +108,7 @@ static void upload_light(World *w)
 }
 
 /* guns seen by their owner: made by an image model from the original pictures, reduced to pixels and colours of the game (tools/waffen_bau.py) */
-typedef struct { int w, h, mx, my, x, y, ox; } Gun;      /* muzzle in the picture, place in the texture, muzzle right of the centre */
+typedef struct { int w, h, mx, my, x, y, ox, last; } Gun;      /* muzzle in the picture, place in the texture, muzzle right of the centre, last column with something in it */
 static Gun s_guns[2][128][2];                    /* held in the middle or at the right; [0] for 168, [1] for 84 lines per view */
 static GLuint s_guntex[2];
 int gfx_guns(const char *path, int set)
@@ -129,8 +130,10 @@ int gfx_guns(const char *path, int set)
             if (x + v[0] > 1024) { x = 0; y += row; row = 0; }
             if (y + v[1] > 1024) return got;
             if (v[1] > row) row = v[1];
+            int last = v[0] - 1;
+            for (; last > 0; last--) { int k = 0; for (int j = 0; j < v[1]; j++) k += d[p + (size_t)j * v[0] + last] < 36; if (k > 2) break; }
             for (int j = 0; j < v[1]; j++) for (int i = 0; i < v[0]; i++) { int c = d[p++]; uint8_t *o = t + ((size_t)(y + j) * 1024 + x + i) * 4; if (c < 32) { memcpy(o, PAL[c], 3); o[3] = 255; } else if (c < 36) { o[0] = (c - 32) * 85; o[3] = 128; } }
-            s_gun[id][q] = (Gun){ v[0], v[1], v[2], v[3], x, y, ox };
+            s_gun[id][q] = (Gun){ v[0], v[1], v[2], v[3], x, y, ox, last };
             x += v[0];
         }
         got++;
@@ -396,15 +399,16 @@ static void view(World *w, int id, float aspect, int hpx)
     #undef WET
     const Char *h = &w->ch[id];
     /* the finer picture (168 lines) wherever whole pixels make it nearly as high as the view, a little more or less; the coarse one (84) only in small views, where the steps would be too big */
-    const int steps = (hpx + 84) / 168;
-    const bool fine = steps > 0 && (abs(steps * 168 - hpx) * 9 <= hpx || steps * 2 >= hpx / 84);
+    const int gw = (int)(hpx * aspect + .5f), gh = gw * 3 / 4 < hpx ? gw * 3 / 4 : hpx;                  /* in a view higher than wide the gun is made for a lower one, otherwise only its tip could be seen */
+    const int steps = (gh + 84) / 168;
+    const bool fine = steps > 0 && (abs(steps * 168 - gh) * 9 <= gh || steps * 2 >= gh / 84);
     const Gun *gun = h->hand.id < 128 && h->win == WIN_VIEW && !h->dead && g_near <= 0 ? &s_guns[g_hold][h->hand.id][fine ? 0 : 1] : NULL;
-    int gs = fine ? steps : hpx / 84 < 1 ? 1 : hpx / 84, gw = (int)(hpx * aspect + .5f), gx = 0, gy = 0, lift = 0;      /* size of a gun pixel, position of the lower left corner */
+    int gs = fine ? steps : gh / 84 < 1 ? 1 : gh / 84, gx = 0, gy = 0, lift = 0;      /* size of a gun pixel, position of the lower left corner */
     if (gun && gun->w) {
         float big = fine ? 2 : 1, dip = h->reload > 0 ? sinf((1 - h->reload / h->reloadmax) * 3.14159f) * 1.6f : 0;
         if (dip > 1) dip = 1;
         if (h->swapt > 0) dip = fmaxf(dip, h->swapt / .3f);
-        gx = (g_hold ? gw - (gun->w - (int)((3.6f + h->recoil * 2.4f) * big)) * gs : gw / 2 + (int)(gun->ox * big) * gs - gun->mx * gs) +            /* at the right the stock runs out of the view */ (int)roundf(sinf(h->bob) * 3.2f * h->bobamp * big) * gs;
+        gx = gw / 2 + (g_hold ? gh * 8 / 9 - (gun->w - (int)((3.6f + h->recoil * 2.4f) * big)) * gs : (int)(gun->ox * big) * gs - gun->mx * gs) +            /* measured from the middle, so the muzzle always stands at the same place beside the cross; in a view of 16:9 the stock just runs out at the right */ (int)roundf(sinf(h->bob) * 3.2f * h->bobamp * big) * gs;
         gy = -(int)roundf((fabsf(cosf(h->bob)) * 1.6f * h->bobamp + 1.f + h->recoil * 3.2f) * big + dip * gun->h) * gs;
         lift = gy + (gun->h - gun->my) * gs - (int)((g_hold ? 0 : 2.5f) * big) * gs;                              /* height of the muzzle */
     } else gun = NULL;
@@ -436,8 +440,9 @@ static void view(World *w, int id, float aspect, int hpx)
         r = (h->firecol >> 8 & 15) / 15.f; g = (h->firecol >> 4 & 15) / 15.f; b = (h->firecol & 15) / 15.f;
         bind(T_GUN, GL_TEXTURE_2D, s_guntex[g_hold]);
         glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND);
-        pUniform4f(U("uBox"), gx * 2.f / gw - 1, gy * 2.f / hpx - 1, gun->w * gs * 2.f / gw, gun->h * gs * 2.f / hpx);
-        pUniform4f(U("uUV"), gun->x, gun->y, gun->x + gun->w, gun->y + gun->h);
+        const int rest = gw - gx - gun->w * gs, more = g_hold && rest > 0 ? (rest + gs - 1) / gs : 0;        /* wider views: the stock goes on to the edge, see gun.frag */
+        pUniform4f(U("uBox"), gx * 2.f / gw - 1, gy * 2.f / hpx - 1, (gun->w + more) * gs * 2.f / gw, gun->h * gs * 2.f / hpx);
+        pUniform4f(U("uUV"), gun->x, gun->y, gun->x + gun->w + more, gun->y + gun->h); pUniform3f(U("uLast"), gun->x + (g_hold ? gun->last : gun->w), gun->y, tanf((180 - (gun->ox ? gun->ox : 160)) * .01745329f));
         pUniform4f(U("uFlash"), r * r, g * g, b * b, k); pUniform4f(U("uMuzzle"), gun->x + gun->mx, gun->y + gun->my, fine ? 2 : 1, 0);
         /* gloves in the colours of the figure: Cheule white, CIM steel, Rorian black and green, Jenillee brown leather */
         static const uint8_t WEARS[12] = { 0, 0, 1, 3, 2, 1, 2, 3, 1, 2, 3, 0 };          /* Clavius .. CIM-Lite */
@@ -546,11 +551,12 @@ void gfx_ui_flush(int W, int H)
 }
 void gfx_panel(int slot, const Panel *p, float x, float y, float s, int W, int H)        /* original pixels, enlarged by a whole number */
 {
-    static int pw[14], ph[14];
+    static int pws[3][PICTURES], phs[3][PICTURES], turn[PICTURES];
+    const int k = turn[slot] = (turn[slot] + 1) % 3; int *const pw = pws[k], *const ph = phs[k];
     GLuint cur = P_ui.id;
     float v[4][8];
     gfx_ui_flush(W, H);
-    bind(T_A, GL_TEXTURE_2D, s_ptex[slot]);
+    bind(T_A, GL_TEXTURE_2D, s_ptex[k][slot]);
     if (pw[slot] != p->w || ph[slot] != p->h) { glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, p->w, p->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, p->rgba); par(GL_TEXTURE_2D, GL_NEAREST, GL_NEAREST); pw[slot] = p->w; ph[slot] = p->h; }
     else glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, p->w, p->h, GL_RGBA, GL_UNSIGNED_BYTE, p->rgba);
     for (int i = 0; i < 4; i++) { int a = i & 1, b = i >> 1; float t[8] = { x + a * p->w * s, y + b * p->h * s, a * p->w, b * p->h, 1, 1, 1, 1 }; memcpy(v[i], t, 32); }

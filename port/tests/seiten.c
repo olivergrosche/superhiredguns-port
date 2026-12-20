@@ -34,6 +34,7 @@ int main(int ac, char **av)
     s_scr = F_FAILED; s_late = true; page(14, W, H, false); s_scr = F_DONE; page(15, W, H, false);
     s_pages = 2; s_page4[0] = 1; s_page4[1] = 6; s_scr = F_OUTRO; s_outpage = 0; page(16, W, H, false); s_outpage = 1; page(17, W, H, false); s_outpage = 2; page(18, W, H, false);
     s_scr = F_KEYS; s_from = F_PAUSE; page(19, W, H, false); s_scr = F_TITLE; hint("Gespeichert"); page(20, W, H, false);
+    g_netlocal = true; front_open(F_NET); page(21, W, H, false); net_open(); snprintf(s_ip, sizeof s_ip, "192.168.0.10"); s_sel = 1; s_t = .1f; page(22, W, H, false); net_close(); front_open(F_NETWAIT); page(23, W, H, false);
     for (int c = 0; c < 12; c++) { s_scr = F_TEAM; s_note = 0; s_n = 2; s_cur = c + 1; s_roll = c + 1; page(30 + c, W, H, c & 1); }
     return 0;
 }

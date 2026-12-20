@@ -329,8 +329,10 @@ static void cutlog(PChan *c, int id)
     c->tag = id;
 }
 int snd_count[3][32];                           /* how often each sample was started, for the tests */
+void (*g_sndtap)(int, int, int, int, int, int);
 void snd_sfx(int bank, int num, int ch, int vol, int per, int spread)
 {
+    if (g_sndtap) g_sndtap(bank, num, ch, vol, per, spread);
     snd_count[bank][num & 31]++;
     if (!s.ready) return;
     if (spread == SP_NORMAL) per += (int)(frnd() * 128) - 64; else if (spread == SP_WIDE) per += (int)(frnd() * 256) * 2 - 256;

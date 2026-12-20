@@ -6,6 +6,8 @@ The Windows release contains these libraries unchanged, as DLLs from MSYS2 UCRT6
 * **GNU libiconv 1.19.1** (`libiconv-2.dll`, used by SDL3), GNU LGPL 2.1 or later. Source: https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.19.1.tar.gz and the MSYS2 package mingw-w64-ucrt-x86_64-libiconv. You may replace the DLL with a build of your own.
 * **zlib 1.4**, linked into the program, zlib license, https://zlib.net
 
+The Mac and Linux versions have **SDL 3.4.14** and, for Linux, **zlib 1.3** linked in (zlib license, texts below).
+
 The Android app contains the small `native_app_glue` of the Android NDK (Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0) and otherwise only uses libraries of the system.
 `port/android/sdl/SDL_opengl*.h` are headers of SDL2 (zlib license; notices in the files).
 

@@ -1,6 +1,6 @@
 """Is there anything in the packages (or a folder) that must not leave this machine?  python tools/paket_pruefen.py <package or folder> ...
 Compares every file inside, and every stretch of 32 bytes, with the original game and the box picture, and looks for the signing password."""
-import hashlib, io, os, sys, zipfile
+import hashlib, io, os, sys, tarfile, zipfile
 N = 32; R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..') + os.sep; whole = {}; part = {}
 def files(r):
     for d, dirs, fs in os.walk(r):
@@ -23,6 +23,11 @@ def look(name, b):
     if b[:2] == b'PK':
         with zipfile.ZipFile(io.BytesIO(b)) as z:
             for i in z.infolist(): look(name + ' > ' + i.filename, z.read(i))
+        return
+    if b[:2] == b'\x1f\x8b':
+        with tarfile.open(fileobj=io.BytesIO(b)) as z:
+            for i in z.getmembers():
+                if i.isfile(): look(name + ' > ' + i.name, z.extractfile(i).read())
         return
     h = whole.get(hashlib.md5(b).hexdigest())
     if h: bad += 1; print('ORIGINAL:', name, '=', h); return

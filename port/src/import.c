@@ -224,6 +224,7 @@ bool import_files(const char *const *file, int n, const char *dst)
         else if (ends(file[i], ".zip")) { const int k = zip_take(file[i], dst); if (k == 1 && import_ok(dst)) return true; disks += k == 2; }
     }
     if (disks && whole(dst)) return true;
+    for (int i = 0; i < n; i++) if (isdir(file[i]) && import_search(file[i], dst, 2)) return true;
     for (int i = 0; i < n; i++) {                                         /* one disk of several, or a file of the installed game: look around it */
         char p[1100]; snprintf(p, sizeof p, "%s", file[i]);
         for (char *q = p; *q; q++) if (*q == '\\') *q = '/';

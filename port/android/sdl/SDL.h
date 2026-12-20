@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
-typedef uint8_t Uint8; typedef uint16_t Uint16; typedef uint32_t Uint32; typedef uint64_t Uint64; typedef int32_t SDL_Keycode; typedef int32_t SDL_JoystickID; typedef uint32_t SDL_AudioDeviceID;
+typedef uint8_t Uint8; typedef uint16_t Uint16; typedef uint32_t Uint32; typedef uint64_t Uint64; typedef int16_t Sint16; typedef int32_t SDL_Keycode; typedef int32_t SDL_JoystickID; typedef uint32_t SDL_AudioDeviceID;
 typedef enum { SDL_FALSE, SDL_TRUE } SDL_bool;
 typedef struct SDL_Window SDL_Window; typedef void *SDL_GLContext; typedef struct SDL_Pad_ SDL_GameController; typedef struct SDL_Pad_ SDL_Joystick;
 
@@ -30,9 +30,10 @@ int SDL_ShowSimpleMessageBox(Uint32 f, const char *t, const char *m, SDL_Window 
 
 /* events */
 enum { SDL_QUIT = 0x100, SDL_WINDOWEVENT = 0x200, SDL_KEYDOWN = 0x300, SDL_KEYUP, SDL_MOUSEMOTION = 0x400, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_MOUSEWHEEL, SDL_CONTROLLERDEVICEADDED = 0x653, SDL_CONTROLLERDEVICEREMOVED };
-enum { SDL_WINDOWEVENT_FOCUS_LOST = 13, SDL_BUTTON_LEFT = 1, SDL_BUTTON_MIDDLE, SDL_BUTTON_RIGHT, SDL_BUTTON_LMASK = 1 };
+enum { SDL_WINDOWEVENT_FOCUS_GAINED = 12, SDL_WINDOWEVENT_FOCUS_LOST, SDL_BUTTON_LEFT = 1, SDL_BUTTON_MIDDLE, SDL_BUTTON_RIGHT, SDL_BUTTON_LMASK = 1 };
 #define SDL_TOUCH_MOUSEID ((Uint32)-1)
 enum { SDL_FINGERDOWN = 0x700, SDL_FINGERUP, SDL_FINGERMOTION };
+int SDL_ShortSide(void);                        /* not part of SDL: shorter side of the screen in units of 1/160 inch; a phone has about 440, a tablet 600 and more */
 void SDL_RawFingers(bool on);                   /* not part of SDL: on = every finger as it is, off = taps and swipes for the menus */
 #define SDL_GL_GetCurrentWindow() ((SDL_Window *)0)
 typedef union {
@@ -40,7 +41,7 @@ typedef union {
     struct { Uint32 type; Uint8 event; } window;
     struct { Uint32 type; Uint8 repeat; struct { int scancode; SDL_Keycode sym; Uint16 mod; } keysym; } key;
     struct { Uint32 type, which; Uint8 button; int x, y; } button;
-    struct { Uint32 type; int xrel, yrel; } motion;
+    struct { Uint32 type; int xrel, yrel; int x, y; Uint32 which; } motion;
     struct { Uint32 type; int x, y; } wheel;
     struct { Uint32 type; int which; } cdevice;
     struct { Uint32 type; int64_t fingerId; float x, y; } tfinger;

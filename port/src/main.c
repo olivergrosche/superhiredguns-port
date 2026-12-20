@@ -15,9 +15,10 @@
 #include "front.h"
 #include "touch.h"
 #include "import.h"
+#include "sync.h"
 #include <SDL.h>
 #include <SDL_opengl.h>
-#ifndef __ANDROID__
+#ifdef _WIN32
 #include <SDL_hidapi.h>
 #endif
 #include <stdio.h>
@@ -27,12 +28,19 @@
 
 static World W;
 static RectF s_cur[4];
+static int s_hoststate;                             /* guest: what the host is doing, ST_... */
 static bool s_curok;
 static bool s_pad;                                  /* show controller buttons in the hints */
 
 /* players: number one uses the keyboard and the first controller and leads the team, every further controller takes over another character */
 typedef struct { SDL_GameController *c; int ch, num; uint32_t was; bool combo, wait, back, still, lt; struct { int dir; float t; } rep; int navheld; float navrep; } Pad;
 static Pad s_pads[4];
+/* Players from other machines (net.h) sit in the same seats as controllers: everything about who steers whom works for them unchanged. Their "controller" is one of these places */
+static char s_far[4];
+static FarNav s_farnav[GUESTS]; static bool s_mirrored;                         /* guest: the page on the screen is the one of the host */
+static int s_farpad[GUESTS] = { -1, -1, -1 }; static bool s_begun[GUESTS];      /* host: seat of a guest; has the mission been sent to him? */
+static bool isfar(int i) { return (char *)s_pads[i].c >= s_far && (char *)s_pads[i].c < s_far + 4; }
+static bool guest(void) { return net_mode() == NET_GUEST; }
 static bool s_padgone;
 static int s_p1 = -1, s_mode, s_modewas = -1;       /* controller of player one; screen mode */
 static bool s_hum[4];
@@ -63,12 +71,14 @@ static void wavclose(FILE *f)
 
 static int player_of(int ch)                        /* 1..4, 0 = belongs to the team */
 {
+    if (guest()) return g_seen.who[ch & 3];
     if (ch == W.active) return 1;
     for (int i = 0; i < 4; i++) if (i != s_p1 && s_pads[i].c && s_pads[i].ch == ch) return s_pads[i].num;
     return 0;
 }
 static int slot_of(int p)                           /* whom player p steers right now, -1 = nobody */
 {
+    if (guest()) { for (int i = 0; i < 4; i++) if (g_seen.who[i] == p) return i; return -1; }
     if (p == 1) return W.active;
     for (int i = 0; i < 4; i++) if (i != s_p1 && s_pads[i].c && s_pads[i].ch >= 0 && s_pads[i].num == p) return s_pads[i].ch;
     return -1;
@@ -87,15 +97,18 @@ static void toteam(int ch)                          /* falls in behind the leade
     c->trail = 0; c->cool = 0; c->win = WIN_VIEW; order_set(&W, ch, O_FOLLOW, 0, -1);
     for (int i = 0; i < W.ntrail; i++) { float *t = W.trail[i], d = hypotf(hypotf(t[0] - c->x, t[1] - c->y), (t[2] - c->z) * 3); if (d <= best) { best = d; c->trail = i; } }
 }
-static int others(void) { int n = 0; for (int i = 0; i < 4; i++) if (i != s_p1 && s_pads[i].c && s_pads[i].ch >= 0) n++; return n; }
+static int s_nettest, s_same, s_differ;             /* 1 host, 2 guest; frames that were the same as the world of the host */
+static bool mine(int p) { return guest() ? p && p == g_seen.who[W.active] : p == 1; }               /* the player in front of this screen */
+static int mates(void) { int n = 0; for (int i = 0; i < 4; i++) if (i != s_p1 && s_pads[i].c && !isfar(i) && s_pads[i].ch >= 0) n++; return n; }      /* further players in front of it */
+static int others(void) { int n = 0; if (guest()) { for (int i = 0; i < 4; i++) n += g_seen.who[i] && i != W.active; return n; } for (int i = 0; i < 4; i++) if (i != s_p1 && s_pads[i].c && s_pads[i].ch >= 0) n++; return n; }
 static void joined(int was)                         /* two or more players: four equal views, back to the old mode when alone again */
 {
-    int n = others();
+    int n = mates();
     if (n && !was) { s_modewas = s_mode; s_mode = 0; } else if (!n && was && s_modewas >= 0) { s_mode = s_modewas; s_modewas = -1; }
 }
 static bool join(int i)
 {
-    int c = -1, was = others(), num = 0;
+    int c = -1, was = mates(), num = 0;
     s_pads[i].ch = -1; s_pads[i].wait = true;
     for (int q = 2; q <= 4 && !num; q++) if (slot_of(q) < 0) for (int k = 0; k < 4; k++) if (g_own[k] == q && !player_of(k) && !W.ch[k].dead) { num = q; c = k; break; }        /* takes the seat of somebody who has left */
     for (int q = 2; q <= 4 && !num; q++) { bool taken = false; for (int k = 0; k < 4; k++) taken |= k != i && k != s_p1 && s_pads[k].c && s_pads[k].ch >= 0 && s_pads[k].num == q; if (!taken) num = q; }
@@ -110,11 +123,11 @@ static bool join(int i)
 }
 static void leave(int i, bool unplugged)
 {
-    int c = s_pads[i].ch, was = others();
+    int c = s_pads[i].ch, was = mates();
     if (i == s_p1) { s_p1 = -1; s_padgone = true; say(&W, s_fingers ? "CONTROLLER 1 GETRENNT" : "CONTROLLER 1 GETRENNT - TASTATUR GEHT WEITER"); if (!unplugged) return; }
     else if (c >= 0) { s_pads[i].ch = -1; toteam(c); note("%s GEHÖRT WIEDER ZUM TEAM", W.ch[c].name, 0); }
     s_pads[i].wait = true;
-    if (unplugged) { SDL_GameControllerClose(s_pads[i].c); memset(&s_pads[i], 0, sizeof s_pads[i]); s_pads[i].ch = -1; }
+    if (unplugged) { if (!isfar(i)) SDL_GameControllerClose(s_pads[i].c); memset(&s_pads[i], 0, sizeof s_pads[i]); s_pads[i].ch = -1; }
     joined(was);
 }
 static void lead(int n)                             /* player one changes the character; the new leader starts its own trail, the team lines up behind it */
@@ -168,15 +181,20 @@ typedef struct { bool on, key, pad, ready, seen; float t, x, y, ax, ay; int to, 
 static Cmd s_cmds[5] = { { .to = -1, .aim = -1 }, { .to = -1, .aim = -1 }, { .to = -1, .aim = -1 }, { .to = -1, .aim = -1 }, { .to = -1, .aim = -1 } };
 static int s_by = 1;
 #define s_cmd s_cmds[s_by]
-static int boss(void) { int c = slot_of(s_by); return c < 0 ? W.active : c; }
+static bool give(int by, int who, int what, int cell, int foe)           /* an order; a guest sends it to the host */
+{
+    if (!guest()) return order_give(&W, by, who, what, cell, foe);
+    const Order o = { (int8_t)who, (int8_t)what, cell, foe }; return net_send(0, M_ORDER, &o, sizeof o);
+}
+static int boss(void) { if (guest()) return W.active; int c = slot_of(s_by); return c < 0 ? W.active : c; }
 static bool commandable(int i) { int b = boss(); return i != b && !W.ch[i].dead && !s_hum[i] && !player_of(i) && (g_leads[i] >= 0 ? g_leads[i] : W.active) == b; }
 static void togglefollow(void)                      /* short press: everybody follows, or everybody stays */
 {
     bool all = true, any = false;
     for (int i = 0; i < 4; i++) if (commandable(i)) { any = true; all &= W.ch[i].order == O_FOLLOW; }
-    if (any) order_give(&W, boss(), -1, all ? O_HOLD : O_FOLLOW, 0, -1);
+    if (any) give(boss(), -1, all ? O_HOLD : O_FOLLOW, 0, -1);
 }
-#ifndef __ANDROID__
+#ifdef _WIN32
 /* Xbox controllers on Bluetooth that Windows does not offer to games as one (the small "Nano" with the new Xbox driver): SDL sees a bare joystick without triggers. Their reports all look
  * the same, so they are read directly and handed on as an ordinary controller. */
 typedef struct { SDL_hid_device *h; SDL_Joystick *j; int id; } Bridge;
@@ -242,14 +260,14 @@ static void cmd_point(void)                         /* quick key: there, that on
 {
     int cell, foe, what;
     if (s_cmd.to >= 0 && !commandable(s_cmd.to)) s_cmd.to = -1;
-    if ((what = order_aim(&W, boss(), &cell, &foe)) >= 0) order_give(&W, boss(), s_cmd.to, what, cell, foe);
+    if ((what = order_aim(&W, boss(), &cell, &foe)) >= 0) give(boss(), s_cmd.to, what, cell, foe);
 }
 static void cmd_release(void);
-static void cmd_rally(void) { s_cmd.to = -1; order_give(&W, boss(), -1, O_GATHER, 0, -1); }           /* quick key: everybody to me */
+static void cmd_rally(void) { s_cmd.to = -1; give(boss(), -1, O_GATHER, 0, -1); }           /* quick key: everybody to me */
 static void cmd_step1(float dt)
 {
     if (s_by == 1 && s_padgone) { s_padgone = false; s_cmd.pad = false; }
-    if (slot_of(s_by) < 0) s_cmd.pad = false;
+    if (!guest() && slot_of(s_by) < 0) s_cmd.pad = false;
     if (!s_cmd.key && !s_cmd.pad) { s_cmd.on = false; return; }
     if ((s_cmd.t += dt) > .22f && !s_cmd.on) { s_cmd.on = true; s_cmd.x = s_cmd.y = 0; s_cmd.ready = s_cmd.seen = false; if (s_cmd.to >= 0 && !commandable(s_cmd.to)) s_cmd.to = -1; }
     if (s_cmd.on) { s_cmd.aim = order_aim(&W, boss(), &s_cmd.cell, &s_cmd.foe); if (s_cmd.aim == O_GOTO || s_cmd.aim == O_PICK) order_mark(&W, s_cmd.cell, dt); }
@@ -306,8 +324,8 @@ static void cmd_release(void)
     static const int WHAT[8] = { O_GOTO, O_ATTACK, O_FIRE, O_HEAL, O_HOLD, O_GATHER, O_FOLLOW, O_LOOT };
     int k = cmd_sel();
     if (!s_cmd.on) togglefollow();
-    else if (k == 0) { if (s_cmd.aim >= 0) order_give(&W, boss(), s_cmd.to, s_cmd.aim, s_cmd.cell, s_cmd.foe); }
-    else if (k > 0) order_give(&W, boss(), s_cmd.to, WHAT[k], k == 2 ? !cmd_hold() : 0, -1);
+    else if (k == 0) { if (s_cmd.aim >= 0) give(boss(), s_cmd.to, s_cmd.aim, s_cmd.cell, s_cmd.foe); }
+    else if (k > 0) give(boss(), s_cmd.to, WHAT[k], k == 2 ? !cmd_hold() : 0, -1);
     s_cmd.on = s_cmd.key = s_cmd.pad = false; s_cmd.t = 0;
 }
 
@@ -405,13 +423,13 @@ static void draw(int w, int h, int mode, int pixel, float dt, bool help, float i
         int c = ord[i];
         int pl = player_of(c);
         bool act = pl > 0;
-        win_compose(&W, c, cw[i], ch[i], mode == 2 && c == W.active, act, pl == 1 && s_fingers ? "AKTION:  AUFNEHMEN" : pl > 1 || s_pad ? "A  AUFNEHMEN" : "E  AUFNEHMEN", &p);
+        win_compose(&W, c, cw[i], ch[i], mode == 2 && c == W.active, act, mine(pl) && s_fingers ? "AKTION:  AUFNEHMEN" : !mine(pl) || s_pad ? "A  AUFNEHMEN" : "E  AUFNEHMEN", &p);
         gfx_panel(i, &p, px[i], py[i], sc[i], w, h);
         if (W.ch[c].win == WIN_MAP && !W.ch[c].dead && cw[i] > 90 && ch[i] > 60) {            /* the map fills its window, in finer pixels */
             const int iw = (cw[i] - MAPX - MAPR) * sc[i], ih = (ch[i] - MAPY - MAPB) * sc[i], pls[4] = { player_of(0), player_of(1), player_of(2), player_of(3) };
             int u = sc[i] > 2 ? 2 : 1;
             while (iw / u > PANELW || ih / u > PANELH) u++;
-            win_map(&W, c, iw / u, ih / u, u, dt, pls, pl == 1 && s_fingers ? "EIN FINGER: SCHIEBEN   ZWEI FINGER: ZOOM" : pl > 1 || s_pad ? "LINKER STICK: SCHIEBEN   LT, RT: ZOOM   KREUZ: EBENE   A: ZUR FIGUR" : "MAUS ZIEHEN: SCHIEBEN   RAD: ZOOM   PFEILE: EBENE   RECHTE TASTE: ZUR FIGUR", &p);
+            win_map(&W, c, iw / u, ih / u, u, dt, pls, mine(pl) && s_fingers ? "EIN FINGER: SCHIEBEN   ZWEI FINGER: ZOOM" : !mine(pl) || s_pad ? "LINKER STICK: SCHIEBEN   LT, RT: ZOOM   KREUZ: EBENE   A: ZUR FIGUR" : "MAUS ZIEHEN: SCHIEBEN   RAD: ZOOM   PFEILE: EBENE   RECHTE TASTE: ZUR FIGUR", &p);
             gfx_panel(9 + i, &p, px[i] + MAPX * sc[i], py[i] + MAPY * sc[i], u, w, h);
         }
         if (act && (mode != 2 || c != W.active)) frame(s_cur[c], imax(2, S / 2), PCOL[pl]); else if (mode == 2 && !act) frame(s_cur[c], imax(1, S / 3), 0x201C18FF);
@@ -441,6 +459,7 @@ static void draw(int w, int h, int mode, int pixel, float dt, bool help, float i
         tag(13, t, bx + 9 * z, by + 2 * z, z, w, h);
     }
     if (W.goal && W.timeleft > 0) { char t[24]; snprintf(t, sizeof t, tr("ZEIT %d:%02d"), (int)W.timeleft / 60, (int)W.timeleft % 60); label(8, t, W.timeleft < 60 && fmodf(W.time, 1) < .5f ? 9 : 13, w / 2.f, 2 * S, imax(1, S - 1), w, h); }
+    if (guest() && s_hoststate == ST_PAUSE && front_screen() == F_NONE) label(15, "DER GASTGEBER MACHT PAUSE", 13, w / 2.f, h * .4f, S, w, h);
     if (W.msgt > 0) speech(4, W.msg, 13, m.x + m.w / 2, m.y + m.h * .88f, imax(1, S - 1), (int)(m.w * .9f), w, h);
     if (info > 0 && !W.goal) {                      /* only on the testing ground */
         char t[160];
@@ -460,6 +479,7 @@ static void draw(int w, int h, int mode, int pixel, float dt, bool help, float i
 static bool loadmap(int num)
 {
     if (!world_load(&W, num)) return false;
+    for (int i = 0; i < GUESTS; i++) { s_begun[i] = false; sync_end(i); }
     gfx_level(&W);
     return true;
 }
@@ -479,7 +499,7 @@ static void remarks(float dt)                       /* what they say by themselv
 /* start, restart or go on with a mission of the game */
 static void seat(bool loaded)                       /* every player gets a character of his or her own */
 {
-    const int was = others();
+    const int was = mates();
     int free_ = 2;
     if (g_own[W.active] > 1 || W.ch[W.active].dead) for (int c = 0; c < 4; c++) if (!W.ch[c].dead && g_own[c] <= 1) { W.active = c; W.ntrail = 0; break; }
     for (int i = 0; i < 4; i++) {
@@ -490,18 +510,20 @@ static void seat(bool loaded)                       /* every player gets a chara
         P->wait = true;
         if (loaded && P->num < 2) { while (free_ <= 4) { bool taken = false; for (int k = 0; k < 4; k++) taken |= k != i && s_pads[k].c && k != s_p1 && s_pads[k].num == free_; if (!taken) break; free_++; } if (free_ <= g_players) P->num = free_++; }
         if (P->num < 2) continue;
-        if (had >= 0 && g_own[had] == P->num && !W.ch[had].dead) P->ch = had;
+        bool free = had >= 0 && had != W.active && !W.ch[had].dead && (!g_own[had] || g_own[had] == P->num);          /* everybody keeps the figure of the last map, also those who only joined during it */
+        for (int k = 0; k < i; k++) free &= !(s_pads[k].c && k != s_p1 && s_pads[k].ch == had);
+        if (free) P->ch = had;
         for (int c = 0; c < 4 && P->ch < 0; c++) if (c != W.active && g_own[c] == P->num && !W.ch[c].dead) P->ch = c;
         if (P->ch >= 0) { P->wait = false; W.ch[P->ch].cool = 0; }
     }
     leads(); order_reset();
     for (int c = 0; c < 4; c++) W.ch[c].trail = 0;
-    if (others() && !was) joined(0); else if (!others()) joined(1);
+    if (mates() && !was) joined(0); else if (!mates()) joined(1);
 }
 static bool play(bool fresh)
 {
     int act = 0;
-    if (g_game.kind != G_TEST && fresh) { if (!loadmap(g_game.dest)) return false; W.active = 0; front_begin(&W); gfx_level(&W); }
+    if (g_game.kind != G_TEST && fresh) { const bool alone = !others(); if (!loadmap(g_game.dest)) return false; if (alone) W.active = 0; front_begin(&W); gfx_level(&W); }
     else if (!fresh) { if (!loadmap(front_savedmap(&act)) || !front_load(&W, -1)) return false; gfx_level(&W); }
     for (int i = 0; i < 4; i++) W.ch[i].hlevel = W.ch[i].fitness / 6000;
     seat(!fresh);
@@ -541,8 +563,106 @@ static void deaths(float dt)                        /* whoever falls goes on wit
     }
 }
 
+/* ---------------------------------------------------------------- playing over the network */
+static void change(int i, int v)                    /* a further player takes another free figure: v = -1 or 1, or 10 + figure */
+{
+    Pad *P = &s_pads[i]; const int o = P->ch;
+    int n = v >= 10 ? v - 10 : freechar(P->num, o, v < 0 ? -1 : 1);
+    if (n < 0 || n > 3 || n == o || player_of(n) || W.ch[n].dead || !may(P->num, n)) return;
+    W.ch[o].win = WIN_VIEW; P->ch = n; W.ch[n].cool = 0;
+    if (g_own[o] == P->num && !W.ch[o].dead) { leads(); order_changed(&W, o, n); } else toteam(o);
+}
+static void host_listen(bool playing)               /* what has arrived from the guests; gives seats and starts the mission for new ones */
+{
+    int g, type; const uint8_t *d; size_t n; static double said;
+    if (net_mode() != NET_HOST) { for (int k = 0; k < GUESTS; k++) if (s_farpad[k] >= 0) { leave(s_farpad[k], true); s_farpad[k] = -1; s_begun[k] = false; sync_end(k); } return; }
+    while (net_next(&g, &type, &d, &n)) {
+        int i = s_farpad[g];
+        if (type == M_JOINED) {
+            for (i = 0; i < 4 && s_pads[i].c; i++) {}
+            s_farpad[g] = i < 4 ? i : -1; s_begun[g] = false;
+            if (i < 4) { memset(&s_pads[i], 0, sizeof s_pads[i]); s_pads[i].c = (SDL_GameController *)&s_far[i]; s_pads[i].ch = -1; s_pads[i].wait = true; if (playing) say(&W, "EIN MITSPIELER AUS DEM NETZ IST DA"); else front_hint("Verbunden"); }
+        } else if (type == M_LEFT) { if (i >= 0) leave(i, true); s_farpad[g] = -1; s_begun[g] = false; sync_end(g); }
+        else if (type == M_NAV && n == sizeof(FarNav)) { FarNav v; memcpy(&v, d, n); if (v.dx) s_farnav[g].dx = (int8_t)(v.dx > 5 ? 5 : v.dx < -5 ? -5 : v.dx); s_farnav[g].ok |= v.ok != 0; s_farnav[g].back |= v.back != 0; if (v.pick >= 1 && v.pick <= 4) s_farnav[g].pick = v.pick; }
+        else if (i < 0 || !playing || s_pads[i].ch < 0) continue;
+        else if (type == M_INPUT && n == sizeof(Keys)) { Keys k; memcpy(&k, d, n); sync_keys(g, &k); }
+        else if (type == M_SWITCH && n == 1) change(i, (int8_t)d[0]);
+        else if (type == M_ORDER && n == sizeof(Order)) {
+            Order o; memcpy(&o, d, n);
+            if (o.to >= -1 && o.to < 4 && o.what >= 0 && o.what <= O_LOOT && o.what != ORDERS && o.cell >= 0 && o.cell < CELLS && o.foe >= -1 && o.foe < MAXMON) order_give(&W, s_pads[i].ch, o.to, o.what, o.cell, o.foe);
+        }
+    }
+    for (g = 0; g < GUESTS && playing; g++) if (s_farpad[g] >= 0) {
+        const int i = s_farpad[g]; bool room = false;
+        for (int c = 0; c < 4; c++) room |= !W.ch[c].dead && !player_of(c);
+        if (s_pads[i].ch < 0 && room) join(i);
+        if (!s_begun[g]) {
+            Start t = { .map = W.L.num, .goal = W.goal, .kind = g_game.kind, .limit = W.L.limit }; memcpy(t.team, g_team, sizeof t.team);
+            if (net_send(g, M_START, &t, sizeof t)) { sync_begin(g); s_begun[g] = true; }
+        }
+    }
+    for (g = 0; g < GUESTS && !playing; g++) if (s_farpad[g] >= 0 && s_pads[s_farpad[g]].num < 2) { const int q = front_seat(); if (q > 1) { s_pads[s_farpad[g]].num = q; s_pads[s_farpad[g]].wait = true; } }       /* signing on: the next free place, as for a controller */
+    for (g = 1; g < 5; g++) g_away[g] = false;
+    for (g = 0; g < GUESTS; g++) if (s_farpad[g] >= 0 && s_pads[s_farpad[g]].num >= 2) g_away[s_pads[s_farpad[g]].num] = true;
+    static double shown;
+    if (!playing && front_shared() && net_clock() - shown > .03) { uint8_t m[MIRROR]; shown = net_clock(); for (g = 0; g < GUESTS; g++) if (s_farpad[g] >= 0 && net_waiting(g) < 20000) net_send(g, M_FRONT, m, front_state(m, s_pads[s_farpad[g]].num >= 2 ? s_pads[s_farpad[g]].num : 0)); }
+    if (net_clock() - said > .2 && (playing || !front_shared())) { const uint8_t st = playing ? ST_PLAY : front_behind() ? ST_PAUSE : ST_ELSE; said = net_clock(); for (g = 0; g < GUESTS; g++) if (s_farpad[g] >= 0) net_send(g, M_STATE, &st, 1); }
+}
+static void host_inputs(Input in[4], bool hum[4])
+{
+    for (int g = 0; g < GUESTS; g++) if (s_farpad[g] >= 0 && s_pads[s_farpad[g]].ch >= 0) { const int c = s_pads[s_farpad[g]].ch; bool lamp; sync_input(g, &W.ch[c], &in[c], &lamp); hum[c] = true; if (lamp) W.ch[c].lamp = !W.ch[c].lamp; }
+}
+static void host_tell(bool last_)                   /* last_: the mission is over, the results need its final state */
+{
+    static double last; uint8_t who[4];
+    if (net_mode() != NET_HOST) return;
+    sync_collect(&W);
+    if (net_clock() - last < .0145 && !last_) return;         /* sixty times a second at most */
+    last = net_clock();
+    for (int c = 0; c < 4; c++) who[c] = (uint8_t)player_of(c);
+    for (int g = 0; g < GUESTS; g++) if (s_begun[g] && sync_send(&W, g, who, s_pads[s_farpad[g]].ch, g_leads) && s_nettest) { const uint32_t h = sync_sum(&W); net_send(g, M_SUM, &h, 4); }
+}
+static void guest_over(void) { s_mirrored = false; g_me = 1; g_players = 1; memset(g_own, 0, sizeof g_own); memset(g_away, 0, sizeof g_away); memset(&g_game, 0, sizeof g_game); g_game.kind = G_TEST; memcpy(g_game.team, g_team, sizeof g_game.team); }          /* nothing of the game of the host stays, so it can never be saved here */
+static bool guest_listen(void)                      /* false = the mission could not be loaded */
+{
+    int g, type; const uint8_t *d; size_t n; bool ok = true;
+    while (guest() && net_next(&g, &type, &d, &n)) {
+        if (type == M_JOINED) { s_hoststate = ST_ELSE; guest_over(); front_open(F_NETWAIT); }
+        else if (type == M_LEFT) { snd_quiet(); guest_over(); front_open(F_NET); }
+        else if (type == M_FRONT) {
+            s_hoststate = ST_ELSE; if (front_screen() != F_NONE && front_screen() != F_NETWAIT && !s_mirrored) continue;       /* a menu of one's own is open */
+            if (front_screen() == F_NONE) { sync_show(&W, 0); snd_quiet(); }
+            s_mirrored = front_mirror(d, n); if (!s_mirrored) { guest_over(); front_open(F_NETWAIT); }
+        }
+        else if (type == M_STATE && n == 1) { s_hoststate = d[0]; if (d[0] == ST_ELSE ? front_screen() == F_NONE || s_mirrored : s_mirrored) { const bool back = d[0] != ST_ELSE && g_seen.on; guest_over(); snd_quiet(); front_open(back ? F_NONE : F_NETWAIT); } }
+        else if (type == M_FRAME) { if (!sync_take(d, n)) { net_close(); snd_quiet(); guest_over(); front_open(F_NET); front_hint("Verbindung verloren"); } }
+        else if (type == M_SUM && n == 4 && s_nettest) { uint32_t h; memcpy(&h, d, 4); if (h == sync_basesum(&W)) s_same++; else s_differ++; }
+        else if (type == M_START && n == sizeof(Start)) {
+            Start t; memcpy(&t, d, n); bool fits = t.map > 0 && t.map < 60;
+            for (int i = 0; i < 4; i++) fits &= t.team[i] >= 0 && t.team[i] < 12;
+            if (!fits) continue;
+            const int scr = front_screen(); const bool own_ = scr != F_NONE && scr != F_NETWAIT && !s_mirrored;           /* a menu of one's own stays open */
+            memcpy(g_team, t.team, sizeof g_team); guest_over();
+            sync_reset(); ok = loadmap(t.map); W.npart = 0; s_hoststate = ST_PLAY; if (!own_) front_open(F_NONE); snd_quiet();
+            if (!ok) net_close();
+        }
+    }
+    if (guest() && !net_up() && front_screen() == F_NONE) front_open(F_NET);
+    return ok;
+}
+static void guest_step(const Input *in, float dt)   /* in place of world_step() */
+{
+    static Keys k; static double last; const Keys q = sync_press(&W, in); const uint16_t was = k.keys; const Keys o = k;
+    k = q; k.keys |= was; if (!k.gun) k.gun = o.gun; if (!k.win) k.win = o.win; if (!k.bagy) k.bagy = o.bagy; if (!k.bagx) k.bagx = o.bagx;
+    if (net_clock() - last >= .0145 && g_seen.you >= 0) { last = net_clock(); net_send(0, M_INPUT, &k, sizeof k); memset(&k, 0, sizeof k); }
+    sync_show(&W, dt);
+    memcpy(g_leads, g_seen.leads, sizeof g_seen.leads);
+    const int first = slot_of(1);
+    for (int i = 0; i < 4; i++) { s_hum[i] = g_seen.who[i] != 0; if (g_leads[i] < 0 && i != first) g_leads[i] = first; }          /* nobody special: follows the host, not the one at this screen */
+}
+
 /* ---------------------------------------------------------------- self test with a virtual controller */
-typedef struct { SDL_Joystick *j, *more[3]; int id[3], f, fail, len, keys, stage, t; float x, y, yaw, px[4], py[4]; int was[10], ammo; bool coop, orders, gear, game, taps, wins, duo, fing, wild; } Auto;
+typedef struct { SDL_Joystick *j, *more[3]; int id[3], f, fail, len, keys, stage, t; float x, y, yaw, px[4], py[4]; int was[10], ammo; bool coop, orders, gear, game, taps, wins, duo, fing, wild, net; } Auto;
 static void axis(Auto *a, int n, int v) { SDL_JoystickSetVirtualAxis(a->j, n, v); }
 static void check(Auto *a, const char *n, bool ok) { printf("%-26s %s\n", n, ok ? "ok" : "OHNE WIRKUNG"); a->fail += !ok; }
 static void hold(Auto *a, int b, bool on) { SDL_JoystickSetVirtualButton(a->j, b, on); }
@@ -906,6 +1026,7 @@ static bool taptest(Auto *a, int pixel_)
 {
     #define AT(T, N, E) do { if (t == (T)) check(a, N, E); } while (0)
     #define TIP(T, K, V) do { if (t == (T)) { float x = 0, y = 0; if (!front_spot(K, V, &x, &y)) { printf("Stelle %d/%d fehlt\n", K, V); a->fail++; } SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_MOUSEBUTTONDOWN; e.button.which = SDL_TOUCH_MOUSEID; e.button.button = SDL_BUTTON_LEFT; e.button.x = (int)x; e.button.y = (int)y; SDL_PushEvent(&e); } } while (0)
+    static int o_;
     int t = a->f++;
     AT(5, "Titelbild", front_screen() == F_TITLE);
     TIP(8, 0, 1); AT(12, "Tipp: Spiel laden", front_screen() == F_SLOTS); if (t == 14) { SDL_Event k; memset(&k, 0, sizeof k); k.type = SDL_KEYDOWN; k.key.keysym.sym = SDLK_ESCAPE; SDL_PushEvent(&k); }
@@ -930,8 +1051,10 @@ static bool taptest(Auto *a, int pixel_)
     AT(683, "Eigenbeschuss ab Werk aus", !g_friendly); TIP(698, 0, OPT_FRIEND); AT(701, "Eigenbeschuss angeschaltet", g_friendly); TIP(702, 0, OPT_FRIEND); AT(705, "und wieder aus", !g_friendly);
     if (t == 706) { was[0] = s_cross; was[1] = s_crosscol; check(a, "Fadenkreuz: kleines Kreuz, weiss", s_cross == 1 && s_crosscol == 0); } TIP(680, 0, OPT_CROSS); TIP(684, 0, OPT_CROSSCOL); TIP(686, 0, OPT_CROSSCOL); if (t == 689) check(a, "Fadenkreuz umgestellt", s_cross == 2 && s_crosscol == 2); if (t == 696) { s_cross = 1; s_crosscol = 0; }
     TIP(706, 0, OPT_LOAD); AT(708, "Automatisch nachladen angeschaltet", g_autoload); TIP(709, 0, OPT_LOAD); AT(711, "und wieder aus ", !g_autoload); TIP(712, 0, OPT_COUNT); AT(714, "zurueck in die Pause", front_screen() == F_PAUSE);
-    TIP(715, 0, 7); AT(718, "Tipp: Hauptmenue", front_screen() == F_TITLE); TIP(720, 0, 4); AT(724, "Optionen vom Hauptmenue", front_screen() == F_OPTIONS && !front_behind()); TIP(730, 0, OPT_COUNT); AT(734, "wieder Hauptmenue", front_screen() == F_TITLE);
-    return t < 740;
+    TIP(740, 0, 5); AT(744, "Wer spielt wen", front_screen() == F_WHO); TIP(746, 5, 0); AT(750, "Tipp: Netzwerk offen", net_mode() == NET_HOST); TIP(752, 5, 0); AT(756, "und wieder zu", net_mode() != NET_HOST);
+    if (t == 757) o_ = g_own[2]; TIP(758, 6, 2); AT(762, "Figur angetippt: genommen", o_ != 1 && g_own[2] == 1); TIP(764, 6, 2); AT(768, "nochmals: freigegeben", g_own[2] == 0); if (t == 770) { SDL_Event k; memset(&k, 0, sizeof k); k.type = SDL_KEYDOWN; k.key.keysym.sym = SDLK_ESCAPE; SDL_PushEvent(&k); } AT(776, "weiter im Einsatz", front_screen() == F_NONE);
+    PAUSE_(780); TIP(792, 0, 8); AT(796, "Tipp: Hauptmenue", front_screen() == F_TITLE); TIP(800, 0, 4); AT(804, "Optionen vom Hauptmenue", front_screen() == F_OPTIONS && !front_behind()); TIP(810, 0, OPT_COUNT); AT(814, "wieder Hauptmenue", front_screen() == F_TITLE);
+    return t < 820;
     #undef AT
     #undef RAW
     #undef PAUSE_
@@ -986,9 +1109,10 @@ static bool wildtest(Auto *a)
     static const SDL_Keycode K[] = { SDLK_RETURN, SDLK_RETURN, SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT, SDLK_SPACE, SDLK_BACKSPACE, SDLK_TAB, SDLK_e, SDLK_r, SDLK_x, SDLK_q, SDLK_v, SDLK_n, SDLK_b, SDLK_f, SDLK_t, SDLK_g, SDLK_l, SDLK_m, SDLK_c, SDLK_i,
         SDLK_1, SDLK_2, SDLK_3, SDLK_4, SDLK_PLUS, SDLK_MINUS, SDLK_PAGEUP, SDLK_PAGEDOWN, SDLK_HOME, SDLK_F1, SDLK_F2, SDLK_F3, SDLK_F4, SDLK_F5, SDLK_F6, SDLK_F7, SDLK_F8, SDLK_F9, SDLK_F10 };
     if (!a->f && getenv("WURF")) for (int i = atoi(getenv("WURF")) * 7919; i > 0; i--) frnd();
-    static int seen[F_KEYS + 1], wins, losses; const int t = a->f++, scr = front_screen(); int w, h; SDL_Window *win = SDL_GL_GetCurrentWindow(); SDL_GL_GetDrawableSize(win, &w, &h);
+    if (s_nettest && net_mode() != NET_HOST) net_open();
+    static int seen[F_COUNT], wins, losses; const int t = a->f++, scr = front_screen(); int w, h; SDL_Window *win = SDL_GL_GetCurrentWindow(); SDL_GL_GetDrawableSize(win, &w, &h);
     #define ODDS(P) (frnd() < (P))
-    if (scr >= 0 && scr <= F_KEYS) seen[scr]++;
+    if (scr >= 0 && scr < F_COUNT) seen[scr]++;
     SDL_Event e; memset(&e, 0, sizeof e);
     if (ODDS(.12f)) { e.type = ODDS(.6f) ? SDL_KEYDOWN : SDL_KEYUP; e.key.keysym.sym = K[(int)(frnd() * (sizeof K / sizeof *K)) % (sizeof K / sizeof *K)]; SDL_PushEvent(&e); memset(&e, 0, sizeof e); }
     if (scr == F_NONE && ODDS(.004f)) front_open(F_PAUSE);
@@ -1001,7 +1125,7 @@ static bool wildtest(Auto *a)
     if (ODDS(.005f)) { e.type = SDL_WINDOWEVENT; e.window.event = ODDS(.5f) ? SDL_WINDOWEVENT_FOCUS_LOST : SDL_WINDOWEVENT_FOCUS_GAINED; SDL_PushEvent(&e); memset(&e, 0, sizeof e); }
     for (int k = 0; k < 4; k++) {
         SDL_Joystick **j = k ? &a->more[k - 1] : &a->j;
-        if (k && ODDS(.002f)) { if (*j) { unplug(*j); *j = NULL; } else *j = plug(); }
+        if (k && !s_nettest && ODDS(.002f)) { if (*j) { unplug(*j); *j = NULL; } else *j = plug(); }
         if (!*j) continue;
         if (ODDS(.12f)) SDL_JoystickSetVirtualButton(*j, (int)(frnd() * SDL_CONTROLLER_BUTTON_MAX) % SDL_CONTROLLER_BUTTON_MAX, ODDS(.45f));
         if (ODDS(.04f)) SDL_JoystickSetVirtualAxis(*j, (int)(frnd() * SDL_CONTROLLER_AXIS_MAX) % SDL_CONTROLLER_AXIS_MAX, (Sint16)(frnd() * 65535 - 32768));
@@ -1016,11 +1140,187 @@ static bool wildtest(Auto *a)
     if (W.active < 0 || W.active > 3) { printf("Bild %d: aktive Figur %d\n", t, W.active); a->fail++; return false; }
     { const GLenum g = glGetError(); if (g) { printf("Bild %d: GL-Fehler %x auf Seite %d\n", t, g, scr); a->fail++; } }
     if (t + 1 < a->len) return true;
-    printf("Zufallsspieler: %d Bilder, gewonnen %d, verloren %d; Bilder je Seite:", t + 1, wins, losses); for (int i = 0; i <= F_KEYS; i++) printf(" %d", seen[i]); printf("\n");
+    printf("Zufallsspieler: %d Bilder, gewonnen %d, verloren %d; Bilder je Seite:", t + 1, wins, losses); for (int i = 0; i < F_COUNT; i++) printf(" %d", seen[i]); printf("\n");
     #undef ODDS
     return false;
 }
 #endif
+/* two programs on one machine: --netzhost opens its game and stands still, --netzgast <address> joins, walks, shoots, turns, gives orders, changes the figure and looks into the bag */
+static const char *s_netaddr;
+/* --netzmenue <guests>: signing on, team, map, briefing, mission, who plays whom, results, with one more controller at the host; the guests run --netzwahl <address> and choose for themselves */
+static struct { SDL_Joystick *j; int b, t; } s_down[8];
+static void push(SDL_Joystick *j, int b) { for (int i = 0; i < 8; i++) if (!s_down[i].t) { s_down[i].j = j; s_down[i].b = b; s_down[i].t = 4; SDL_JoystickSetVirtualButton(j, b, 1); return; } }
+static void unpress(void) { for (int i = 0; i < 8; i++) if (s_down[i].t && !--s_down[i].t) SDL_JoystickSetVirtualButton(s_down[i].j, s_down[i].b, 0); }
+static void tapat(int kind, int val) { float x = 0, y = 0; if (!front_spot(kind, val, &x, &y)) return; SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_MOUSEBUTTONDOWN; e.button.which = SDL_TOUCH_MOUSEID; e.button.button = SDL_BUTTON_LEFT; e.button.x = (int)x; e.button.y = (int)y; SDL_PushEvent(&e); }
+static bool choose(SDL_Joystick *j, int me, int f)  /* somebody's turn in the team selection: a few to the right, then take it; on if it is taken already */
+{
+    static int was = -1, n, wait; static int moved[5];
+    if (front_turn() != me) { if (was == me) was = -1; return false; }
+    if (was != me) { was = me; n = 0; wait = f + 12; moved[me] = me; }
+    if (f < wait) return true;
+    if (getenv("HG_FINGER")) { wait = f + 30; if (n++ % 2 == 0) tapat(1, n == 1 ? 3 : 1); else tapat(3, 0); return true; }        /* a face three places away, then the bright one */
+    wait = f + 9;
+    if (n < moved[me]) { n++; push(j, SDL_CONTROLLER_BUTTON_DPAD_RIGHT); } else { push(j, SDL_CONTROLLER_BUTTON_A); n = moved[me] - 1; wait = f + 24; }
+    return true;
+}
+static bool menuhost(Auto *a, int f)
+{
+    static int st, since, total, want; static bool ok_; char n[80];
+    SDL_Joystick *one = a->j, *two = a->more[0]; const int scr = front_screen();
+    static const char *late; if (!f) late = getenv("HG_SPAET");                 /* the guest is there before the new game, or comes during the team selection or the briefing; player 1 never asks for a second player */
+    if (late && !strcmp(late, "vorher") && !f) net_open();
+    if (late && st == 0 && !strcmp(late, "vorher") && !net_guests()) { since = 0; if (f < 600) return true; }
+    if (!f) { want = atoi(s_netaddr); const bool more = want < 3 && !getenv("HG_ALLEIN") && !late; total = want + 1 + more; if (more) a->more[0] = plug(); }
+    unpress(); since++;
+    #define GO(S) do { st = (S); since = 0; } while (0)
+    #define EVERY(N) (since % (N) == (N) - 1)
+    if (f > 5400) { snprintf(n, sizeof n, "haengt in Stufe %d, Seite %d", st, scr); check(a, n, false); return false; }
+    switch (st) {
+    case 0: if (since < 20) break; if (scr == F_TITLE || scr == F_KIND) { if (EVERY(12)) push(one, SDL_CONTROLLER_BUTTON_A); } else if (scr == F_PLAYERS) GO(1); break;
+    case 1: if (late) {
+            if (scr == F_PLAYERS && EVERY(12)) { push(one, SDL_CONTROLLER_BUTTON_A); }
+            if (!strcmp(late, "vorher") ? scr == F_JOIN : scr == F_TEAM) { if (!strcmp(late, "vorher")) check(a, "verbundener Spieler zaehlt mit", g_players == 2); GO(2); since = 100; }
+            break;
+        }
+        if (scr == F_JOIN) { check(a, "Anzahl Spieler gewaehlt", g_players == total); GO(2); } else if (EVERY(10)) { const int k = g_pads < 1 ? 1 : g_pads; static int down; if (k + down < total) { down++; push(one, SDL_CONTROLLER_BUTTON_DPAD_DOWN); } else push(one, SDL_CONTROLLER_BUTTON_A); } break;
+    case 2: if (late) {
+            if (scr == F_TEAM && !strcmp(late, "team") && net_mode() != NET_HOST) { static int n_; if (EVERY(25)) { if (n_ < 4) push(one, n_++ & 1 ? SDL_CONTROLLER_BUTTON_DPAD_RIGHT : SDL_CONTROLLER_BUTTON_A); else net_open(); } }
+            if (scr == F_TEAM && !strcmp(late, "bericht")) { static int got; if (EVERY(16)) { if (got++ & 1) push(one, SDL_CONTROLLER_BUTTON_DPAD_RIGHT); else push(one, SDL_CONTROLLER_BUTTON_A); } }
+            if (scr == F_WORLD) { GO(4); } else if (scr == F_TEAM && g_here[2]) { check(a, "zwei Spieler, jeder zwei Figuren", g_players == 2 && g_own[0] == 1 && g_own[1] == 2 && g_own[2] == 1 && g_own[3] == 2); total = 2; GO(3); }
+            if (f > 1500) { check(a, "Gast kommt dazu", false); return false; }
+            break;
+        }
+        if (since == 10) push(one, SDL_CONTROLLER_BUTTON_Y); if (since == 20) check(a, "Y oeffnet das Netzwerk", net_mode() == NET_HOST); if (since == 24 && two) push(two, SDL_CONTROLLER_BUTTON_A);
+        if (scr == F_TEAM) { int c = 0, far_ = 0; for (int p = 1; p < 5; p++) { c += g_here[p]; far_ += g_away[p]; } check(a, "alle angemeldet", c == total && far_ == want); GO(3); } break;
+    case 3: if (choose(one, 1, f)) break; for (int i = 0; i < 4; i++) if (two && s_pads[i].c && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(isfar(i) ? NULL : s_pads[i].c)) == SDL_JoystickInstanceID(two) && choose(two, s_pads[i].num, f)) return true;
+        if (!front_turn() && scr == F_TEAM && EVERY(30)) push(one, SDL_CONTROLLER_BUTTON_A);
+        if (scr == F_WORLD) { bool dif = true; for (int i = 0; i < 4; i++) for (int k = 0; k < i; k++) dif &= g_team[i] != g_team[k]; printf("   Team %d %d %d %d, gehoert Spieler %d %d %d %d\n", g_team[0], g_team[1], g_team[2], g_team[3], g_own[0], g_own[1], g_own[2], g_own[3]); check(a, "vier verschiedene Figuren", dif); GO(4); } break;
+    case 4: if (since == 40) push(one, SDL_CONTROLLER_BUTTON_DPAD_UP); if (since == 60) push(one, SDL_CONTROLLER_BUTTON_A); if (scr == F_BRIEF) GO(5); break;
+    case 5: if (late && !strcmp(late, "bericht")) {
+            static int was; if (since == 30) net_open();
+            if (scr == F_WHO) { if (!was) { was = 1; check(a, "Bericht: Wer spielt wen geht auf", g_here[2]); } if (g_own[2] == 2 || g_own[1] == 2) { if (EVERY(60)) push(one, SDL_CONTROLLER_BUTTON_START); } else if (since > 900) { check(a, "Gast nimmt sich eine Figur", false); return false; } }
+            if (was && scr == F_BRIEF && EVERY(60)) { total = 2; push(one, SDL_CONTROLLER_BUTTON_A); }
+            if (scr == F_NONE) { W.monmode = MON_PEACE; check(a, "Gast hat sich eine Figur genommen", g_own[1] == 2 || g_own[2] == 2); GO(6); }
+            if (since > 1500) { check(a, "Gast kommt dazu", false); return false; }
+            break;
+        }
+        if (since == 60) push(one, SDL_CONTROLLER_BUTTON_A); if (scr == F_NONE) { W.monmode = MON_PEACE; GO(6); } break;
+    case 6: if (since < 240) break; { bool each = true; for (int i = 0; i < 4; i++) if (s_pads[i].c && i != s_p1) each &= s_pads[i].ch >= 0 && g_own[s_pads[i].ch] == s_pads[i].num; check(a, "jeder spielt seine Figur", each && others() == total - 1); } push(one, SDL_CONTROLLER_BUTTON_START); GO(7); break;
+    case 7: if (scr != F_WHO) { static int down; if (scr == F_PAUSE && EVERY(9)) { if (down < 5) { down++; push(one, SDL_CONTROLLER_BUTTON_DPAD_DOWN); } else push(one, SDL_CONTROLLER_BUTTON_A); } break; }
+        ok_ = true; if (since < 220) break; push(one, SDL_CONTROLLER_BUTTON_START); GO(8); break;
+    case 8: if (scr == F_WHO && EVERY(40)) push(one, SDL_CONTROLLER_BUTTON_START); if (scr != F_NONE || since < 60) break; { bool each = ok_; printf("   danach gehoert Spieler %d %d %d %d\n", g_own[0], g_own[1], g_own[2], g_own[3]); for (int i = 0; i < 4; i++) if (s_pads[i].c && i != s_p1) each &= s_pads[i].ch >= 0 && g_own[s_pads[i].ch] == s_pads[i].num; check(a, "nach Wer spielt wen: jeder die seine", each); } GO(9); break;
+    case 9: if (since < 120) break; for (int c = 0; c < 4; c++) W.ch[c].exited = W.ch[c].dead ? 0 : 1; front_end(&W, true); check(a, "Ergebnis", front_screen() == F_DONE || front_screen() == F_OUTRO); GO(10); break;
+    case 10: if (since == 90) push(one, SDL_CONTROLLER_BUTTON_A); if (scr == F_WORLD && since > 160) { check(a, "zurueck auf der Karte", true); return false; } break;
+    }
+    return true;
+    #undef GO
+    #undef EVERY
+}
+static bool menuguest(Auto *a, int f)
+{
+    static bool seen[F_COUNT], up, mission; static int me, gone, wait, moves, t, mate = -1, o0; const int scr = front_screen();
+    unpress();
+    if (!guest() && !up && f % 40 == 5) { front_open(F_NET); net_join(s_netaddr); }
+    if (net_up()) { up = true; gone = 0; } else gone++;
+    if (s_mirrored) { seen[scr] = true; if (g_me > 1) me = g_me; }
+    if (scr == F_NONE && g_seen.on && ++t == 12) { for (int i = 0; i < 4; i++) if (commandable(i)) mate = i; if (mate >= 0) { o0 = W.ch[mate].order; push(a->j, SDL_CONTROLLER_BUTTON_B); } else printf("   kein eigener Begleiter\n"); }
+    if (mate >= 0 && t > 12 && scr == F_NONE && g_seen.on) {
+        static double since; static bool told; if (!since) since = net_clock();
+        const bool does = g_leads[mate] == W.active && W.ch[mate].order != o0;
+        if (!told && (does || net_clock() - since > 3)) { told = true; check(a, "Begleiter gehoert zu ihm und gehorcht", does); printf("   Befehl hin und zurueck: %.0f ms\n", (net_clock() - since) * 1000); }
+    }
+    if (scr == F_NONE && g_seen.on) { mission = true; if (f % 50 == 0) axis(a, SDL_CONTROLLER_AXIS_RIGHTX, f % 100 ? 20000 : 0); }
+    if (s_mirrored && scr == F_TEAM && g_me > 1) choose(a->j, g_me, f);
+    if (s_mirrored && scr == F_WHO && moves < 2 && f > wait) { wait = f + 25; push(a->j, mate >= 0 || moves ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_DPAD_RIGHT); moves += mate >= 0 ? 2 : 1; }
+    if ((up && gone > 60) || f > 5600) {
+        check(a, "war dabei", up); check(a, "eigener Platz", me > 1); const char *l = getenv("HG_SPAET"); const bool b_ = l && !strcmp(l, "bericht");
+        check(a, "Anmeldung, Team, Karte, Bericht gesehen", (seen[F_JOIN] || l) && (b_ || (seen[F_TEAM] && seen[F_WORLD])) && seen[F_BRIEF]);
+        check(a, "Wer spielt wen und Ergebnis gesehen", seen[F_WHO] && (seen[F_DONE] || seen[F_OUTRO])); check(a, "im Einsatz", mission); check(a, "Welt immer gleich", s_same > 100 && !s_differ); check(a, "nichts vom Gastgeber bleibt", g_game.kind == G_TEST && g_players == 1 && !s_mirrored);
+        printf("   Spieler %d, %d Bilder verglichen, %d verschieden, %s\n", me, s_same + s_differ, s_differ, net_note()); return false;
+    }
+    return true;
+}
+static bool nettest(Auto *a)
+{
+    #define B(n) SDL_CONTROLLER_BUTTON_##n
+    #define AT(T, N, E) do { if (t == (T)) check(a, N, E); } while (0)
+    #define TAP(T, K) do { if (t == (T)) hold(a, B(K), true); if (t == (T) + 4) hold(a, B(K), false); } while (0)
+    static double next; static int t, who = -1, ammo, o0, left; static float x, y, yaw; static bool in;
+    const double now = net_clock(); const int f = a->f++;
+    if (next < now - .1) next = now;
+    next += 1 / 60.; if (next > now) net_sleep((int)((next - now) * 1000));
+    if (s_nettest == 5) return menuhost(a, f);
+    if (s_nettest == 6) return menuguest(a, f);
+    if (s_nettest == 4) {                           /* --netzfeldzug <guests>: from map to map; does everybody keep the figure? */
+        static const int DEST[5] = { 7, 1, 2, 18, 3 }; static int step, since, had[GUESTS], hadnum[GUESTS], act, ok = 1; static Char own_[4]; const int want = atoi(s_netaddr);
+        if (!f) { W.monmode = MON_PEACE; net_open(); static const int STD[4] = { 1, 2, 6, 7 }; memset(&g_game, 0, sizeof g_game); g_game.kind = G_CAMPAIGN; memcpy(g_game.team, STD, sizeof STD); memcpy(g_team, STD, sizeof STD); g_game.dest = g_game.place = DEST[0]; play(true); W.active = 1; front_open(F_NONE); }
+        int here = 0; for (int g = 0; g < GUESTS; g++) here += s_farpad[g] >= 0 && s_pads[s_farpad[g]].ch >= 0;
+        since++;
+        if (step == 0 && here == want && since > 60) { for (int g = 0; g < want; g++) { had[g] = s_pads[s_farpad[g]].ch; hadnum[g] = s_pads[s_farpad[g]].num; } act = W.active; printf("   Gastgeber Figur %d, Gaeste %d %d %d\n", act, had[0], want > 1 ? had[1] : -1, want > 2 ? had[2] : -1); step = 1; since = 0; }
+        else if (step > 0 && step % 2 == 1 && since > 60) {                                       /* everybody has found something and leaves: the real end of a mission */
+            for (int c = 0; c < 4; c++) { Char *q = &W.ch[c]; int n = 0; while (n < BAG && q->bag[n].id) n++; if (n < BAG) q->bag[n] = (Slot){ (uint8_t)(16 + c + step), (uint8_t)(3 + c), (uint8_t)(5 + step), 0 }; q->experience += 100 * (c + 1) + step; items_weigh(q); own_[c] = *q; q->exited = q->dead = true; }
+            front_end(&W, true); step++; since = 0;
+        }
+        else if (step > 0 && step % 2 == 0 && since == 30) front_open(F_WORLD);
+        else if (step > 0 && step % 2 == 0 && since > 90) { g_game.dest = DEST[step / 2]; front_open(F_NONE); if (!play(true)) ok = 0; step++; since = 0; }
+        else if (step > 1 && step % 2 == 1 && since == 40) {
+            char n[60]; bool same = here == want && W.active == act; for (int g = 0; g < want; g++) same &= s_farpad[g] >= 0 && s_pads[s_farpad[g]].ch == had[g] && s_pads[s_farpad[g]].num == hadnum[g];
+            snprintf(n, sizeof n, "Karte %d: jeder seine Figur", W.L.num); check(a, n, same);
+            for (int c = 0; c < 4; c++) { const Char *q = &W.ch[c], *o = &own_[c]; bool kept = q->experience == o->experience && q->hand.id == o->hand.id && q->hand.ammo == o->hand.ammo; int things = 0; for (int k = 0; k < BAG; k++) { things += o->bag[k].id != 0; kept &= q->bag[k].id == o->bag[k].id && q->bag[k].ammo == o->bag[k].ammo && q->bag[k].dmg == o->bag[k].dmg; }
+                snprintf(n, sizeof n, "   %s behaelt %d Dinge, Erfahrung %d", W.ch[c].name, things, q->experience); check(a, n, kept && things > 0); } if (step == 9) return false;
+        }
+        if (f > 3600) { check(a, "alle Gaeste da", false); return false; }
+        (void)ok; return true;
+    }
+    if (s_nettest == 1) {
+        static int fig = -1;
+        if (!f) { W.monmode = MON_PEACE; check(a, "Spiel geoeffnet", net_open()); }
+        if (!in && net_guests() && s_farpad[0] >= 0 && s_pads[s_farpad[0]].ch >= 0) {
+            in = true; fig = s_pads[s_farpad[0]].ch; x = W.ch[fig].x; y = W.ch[fig].y; yaw = W.ch[fig].yaw; o0 = W.ch[fig].hand.ammo;
+            for (int c = 0; c < 4; c++) if (!player_of(c)) { g_own[c] = s_pads[s_farpad[0]].num; break; }            /* one companion for him */
+        }
+        if (in && !left && !net_guests()) {
+            left = f; check(a, "Gast weg: Figur gehoert wieder zum Team", others() == 0 && player_of(fig) == 0); check(a, "Figur des Gastes ist gelaufen", hypotf(W.ch[fig].x - x, W.ch[fig].y - y) > .4f || W.ch[fig].kills); printf("   gesendet: %d Bilder, im Mittel %d Byte\n", g_syncframes, g_syncframes ? g_syncbytes / g_syncframes : 0);
+        }
+        if (f > 3600 && !in) { check(a, "ein Gast kommt", false); return false; }
+        return !left || f < left + 30;
+    }
+    if (!f) check(a, "Verbindung begonnen", net_join(s_netaddr));
+    if (s_nettest == 3) {                           /* --netzmit <address>: presses anything as long as the host is there, through all his missions */
+        static const int AX_[4] = { SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_TRIGGERRIGHT }, BU[9] = { B(A), B(B), B(X), B(Y), B(LEFTSHOULDER), B(RIGHTSHOULDER), B(DPAD_UP), B(DPAD_DOWN), B(DPAD_RIGHT) };
+        static int maps, was; static bool seen;
+        if (W.L.num != was && g_seen.on) { was = W.L.num; maps++; }
+        seen |= net_up();
+        if (front_screen() == F_NONE && f % 9 == 0 && !getenv("HG_STILL")) { axis(a, AX_[(int)(frnd() * 4) & 3], (int)(frnd() * 65000) - 32500); hold(a, BU[(int)(frnd() * 9) % 9], frnd() < .4f); }
+        unpress();
+        if (!getenv("HG_STILL") && f % 7 == 0 && s_mirrored) push(a->j, frnd() < .4f ? B(A) : frnd() < .7f ? B(DPAD_RIGHT) : frnd() < .9f ? B(DPAD_LEFT) : B(B));
+        if (f % 25 == 0 && !s_mirrored && front_screen() == F_PAUSE) push(a->j, B(B));
+        static int gone; gone = net_up() ? 0 : gone + 1;
+        if (seen && !guest() && gone % 60 == 59) net_join(s_netaddr);         /* the host may have closed and opened his game */
+        if (f > 20000 || gone > 600 || (!seen && f > 1800)) { check(a, "war dabei", seen); check(a, "Welt immer gleich", s_same > 100 && !s_differ); printf("   %d Karten, %d Bilder verglichen, %d verschieden, %s\n", maps, s_same + s_differ, s_differ, net_note()); return false; }
+        return true;
+    }
+    if (!g_seen.on || front_screen() != F_NONE) { if (in) { check(a, "Gastgeber noch da", false); return false; } if (f > 1800) { check(a, "Einsatz kommt an", false); printf("   %s\n", net_note()); return false; } return true; }
+    if (!in) { in = true; printf("   im Einsatz nach %d Bildern, Figur %d\n", f, g_seen.you); }
+    Char *c = &W.ch[W.active]; const int me = W.active; t++;
+    if (t == 20) { who = me; x = c->x; y = c->y; check(a, "eigene Figur, Spieler 2", me >= 0 && g_seen.who[me] == 2 && mine(player_of(me))); check(a, "vier Figuren mit Namen", W.ch[0].name[0] && W.ch[3].name[0]); axis(a, SDL_CONTROLLER_AXIS_LEFTY, -32000); }
+    if (t == 80) axis(a, SDL_CONTROLLER_AXIS_LEFTY, 0);
+    AT(95, "laeuft", hypotf(c->x - x, c->y - y) > .4f);
+    if (t == 100) { yaw = c->yaw; axis(a, SDL_CONTROLLER_AXIS_RIGHTX, 32000); } if (t == 112) axis(a, SDL_CONTROLLER_AXIS_RIGHTX, 0);
+    AT(130, "dreht sich, auch beim Gastgeber", fabsf(remainderf(c->yaw - yaw, 6.28318f)) > .2f && fabsf(remainderf(sync_yaw(me) - c->yaw, 6.28318f)) < .01f);
+    if (t == 135) { ammo = c->hand.ammo; o0 = 0; for (int b = 0; b < 3; b++) for (int i = 0; i < 32; i++) o0 += snd_count[b][i]; axis(a, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 32767); } if (t == 165) axis(a, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, -32768);
+    if (t == 185) { int n = 0; for (int b = 0; b < 3; b++) for (int i = 0; i < 32; i++) n += snd_count[b][i]; check(a, "schiesst", c->hand.ammo < ammo); check(a, "hoert es", n > o0); check(a, "sieht Funken und Huelsen", W.nshell > 0); }
+    if (t == 190) { left = -1; for (int i = 0; i < 4; i++) if (commandable(i)) left = i; o0 = left >= 0 ? W.ch[left].order : -1; check(a, "ein Begleiter gehoert zu ihm", left >= 0); } TAP(192, B);
+    AT(225, "Befehl kommt an", left >= 0 && W.ch[left].order != o0);
+    TAP(230, Y); AT(255, "Inventar offen", c->win == WIN_STORE); TAP(260, B); AT(280, "Inventar zu", c->win == WIN_VIEW);
+    TAP(285, RIGHTSTICK); AT(310, "Lampe an", c->lamp);
+    TAP(320, RIGHTSHOULDER); AT(350, "andere Figur", me != who && g_seen.who[me] == 2);
+    if (t == 420) { check(a, "Welt immer gleich", s_same > 200 && !s_differ); printf("   %d Bilder verglichen, %d verschieden, im Mittel %d Byte\n", s_same + s_differ, s_differ, g_syncframes ? g_syncbytes / g_syncframes : 0); return false; }
+    return true;
+    #undef B
+    #undef AT
+    #undef TAP
+}
 /* windows, map and the stick on the command wheel */
 static void finger(int id, int what, float x, float y)            /* in parts of the picture */
 {
@@ -1050,7 +1350,7 @@ static bool fingertest(Auto *a)
     if (t == 120) { c->hand = (Slot){ 25, 0, 60, 0 }; c->cool = c->reload = 0; c->pitch = 0; float best = 0; for (int k = 0; k < 16; k++) { float d = .6f, an = k * .3927f; while (d < 3 && !solidpt(&W, c->x + sinf(an) * d, c->y - cosf(an) * d, c->z + .5f)) d += .1f; if (d > best) { best = d; c->yaw = an; } }
         for (int i = 0; i < W.nmon; i++) W.mon[i].on = false; const int at_ = idx3((int)c->x, (int)c->y, (int)(c->z + .3f)); prey = mon_add(&W, 79, at_); far_ = mon_add(&W, 79, at_); yaw = c->yaw; }
     if (t > 120 && t < 170 && prey && far_) { for (int k = 0; k < 2; k++) { Monster *m = k ? far_ : prey; const float an = yaw + .42f * k; m->on = true; m->x = m->fx = c->x + sinf(an) * 1.2f; m->y = m->fy = c->y - cosf(an) * 1.2f; m->z = c->z; m->t = 0; m->dur = 99; if (t == 121) m->hp = 65535; } if (t == 124) { n0 = c->hand.ammo; mt = prey->hp; mx = far_->hp; } }
-    FIN(124, 3, 0, .72f, .55f); FIN(127, 3, 1, .735f, .56f); FIN(128, 3, 2, .735f, .56f);          /* the thumb rolls a little */
+    FIN(124, 3, 0, .72f, .55f); FIN(127, 3, 1, .728f, .56f); FIN(128, 3, 2, .728f, .56f);          /* the thumb rolls a little */
     AT(150, "antippen: Schuss faellt", c->hand.ammo < n0); AT(151, "trifft, was im Fadenkreuz ist", prey->hp < mt); AT(152, "und nicht, was unter dem Finger ist", far_->hp == mx); AT(153, "der Blick bleibt, wo er war", fabsf(remainderf(c->yaw - yaw, 6.2831853f)) < .01f);
     if (t == 170) { prey->on = far_->on = false; n0 = c->hand.ammo; } FIN(172, 3, 0, .6f, .5f); AT(220, "Finger bleibt liegen: Dauerfeuer", c->hand.ammo <= n0 - 6);
     for (int k = 1; k < 9; k++) FIN(221 + k, 3, 1, .6f + k * .012f, .5f); if (t == 221) n0 = c->hand.ammo; AT(233, "Wischen zielt dabei", remainderf(c->yaw - yaw, 6.2831853f) > .1f && c->hand.ammo < n0); FIN(234, 3, 2, .696f, .5f); if (t == 240) n0 = c->hand.ammo; AT(252, "losgelassen: Feuer aus", c->hand.ammo == n0);
@@ -1080,12 +1380,12 @@ static bool fingertest(Auto *a)
     #define SPOT(B) (touch_spot(B, &x, &y), x /= w, y /= h)
     PRESS(800, TB_PAUSE); PICK_(808, 4 - (g_game.kind == G_TEST) * 2); AT(814, "Pause, Optionen", front_screen() == F_OPTIONS); PICK_(816, OPT_KEYS); AT(822, "Seite Tasten", front_screen() == F_KEYS);
     if (t == 824) { SPOT(TB_LOAD); x0 = x; y0 = y; check(a, "LADEN liegt rechts unten", x > .8f && y > .85f); SPOT(TB_USE); check(a, "AKTION liegt links unten", x < .2f && y > .85f); }
-    HAUL(825, TB_LOAD, .6f, .7f); if (t == 840) { SPOT(TB_LOAD); check(a, "LADEN folgt dem Finger", fabsf(x - .6f) < .01f && fabsf(y - .7f) < .01f); SPOT(TB_USE); x0 = x; y0 = y; }
-    HAUL(842, TB_USE, .61f, .71f); if (t == 857) { SPOT(TB_USE); check(a, "aufeinander: springt zurueck", fabsf(x - x0) < .01f && fabsf(y - y0) < .01f); x0 = x; y0 = y; }
+    HAUL(825, TB_LOAD, .6f, .74f); if (t == 840) { SPOT(TB_LOAD); check(a, "LADEN folgt dem Finger", fabsf(x - .6f) < .01f && fabsf(y - .74f) < .01f); SPOT(TB_USE); x0 = x; y0 = y; }
+    HAUL(842, TB_USE, .61f, .75f); if (t == 857) { SPOT(TB_USE); check(a, "aufeinander: springt zurueck", fabsf(x - x0) < .01f && fabsf(y - y0) < .01f); x0 = x; y0 = y; }
     HAUL(860, TB_USE, .0f, .0f); if (t == 875) { const bool ok = touch_spot(TB_USE, &x, &y); check(a, "bleibt im Bild", ok && x > .1f * h && y > .05f * h); }
     if (t == 876) { FILE *f = tmpfile(); SPOT(TB_LOAD); x0 = x; y0 = y; if (f) { touch_save(f); touch_default(); rewind(f); touch_load(f); fclose(f); } } if (t == 879) { SPOT(TB_LOAD); check(a, "gespeichert und wieder geladen", fabsf(x - x0) < .002f && fabsf(y - y0) < .002f); }
     PRESS(880, TB_DONE); AT(887, "FERTIG", front_screen() == F_OPTIONS); if (t == 890) { SDL_Event k; memset(&k, 0, sizeof k); k.type = SDL_KEYDOWN; k.key.keysym.sym = SDLK_ESCAPE; SDL_PushEvent(&k); } if (t == 894) { SDL_Event k; memset(&k, 0, sizeof k); k.type = SDL_KEYDOWN; k.key.keysym.sym = SDLK_ESCAPE; SDL_PushEvent(&k); }
-    if (t == 900) { SPOT(TB_LOAD); check(a, "im Einsatz am neuen Platz", front_screen() == F_NONE && fabsf(x - .6f) < .01f && fabsf(y - .7f) < .01f); c->hand = (Slot){ 25, 0, 10, 0 }; c->bag[0] = (Slot){ item(25)[281], 0, 200, 0 }; c->reload = c->cool = 0; } PRESS(902, TB_LOAD); AT(908, "und laedt dort nach", c->reload > 0);
+    if (t == 900) { SPOT(TB_LOAD); check(a, "im Einsatz am neuen Platz", front_screen() == F_NONE && fabsf(x - .6f) < .01f && fabsf(y - .74f) < .01f); c->hand = (Slot){ 25, 0, 10, 0 }; c->bag[0] = (Slot){ item(25)[281], 0, 200, 0 }; c->reload = c->cool = 0; } PRESS(902, TB_LOAD); AT(908, "und laedt dort nach", c->reload > 0);
     PRESS(912, TB_PAUSE); PICK_(920, 4 - (g_game.kind == G_TEST) * 2); PICK_(928, OPT_KEYS); PRESS(936, TB_RESET); PRESS(942, TB_DONE); if (t == 948) { SPOT(TB_RESET); } AT(950, "zurueck in den Optionen", front_screen() == F_OPTIONS);
     if (t == 952 || t == 956) { SDL_Event k; memset(&k, 0, sizeof k); k.type = SDL_KEYDOWN; k.key.keysym.sym = SDLK_ESCAPE; SDL_PushEvent(&k); } if (t == 964) { SPOT(TB_LOAD); check(a, "STANDARD: wieder rechts unten", front_screen() == F_NONE && x > .8f && y > .85f); }
     return t < 970;
@@ -1149,7 +1449,7 @@ static bool wintest(Auto *a)
     if (t == 960) hold(a, B(B), true); if (t == 978) axis(a, SDL_CONTROLLER_AXIS_LEFTY, 30000); if (t == 982) { x0 = c->x; y0 = c->y; check(a, "linker Stick waehlt HALTEN", s_cmd.on && cmd_sel() == 4); } if (t == 985) hold(a, B(B), false);
     if (t == 1010) { check(a, "alle halten", W.ch[other].order == O_HOLD); check(a, "der Anfuehrer ist dabei nicht gelaufen", hypotf(c->x - x0, c->y - y0) < .06f); axis(a, SDL_CONTROLLER_AXIS_LEFTY, 0); } if (t == 1020) axis(a, SDL_CONTROLLER_AXIS_LEFTY, 30000);
     AT(1050, "danach laeuft er wieder", hypotf(c->x - x0, c->y - y0) > .1f);
-#ifndef __ANDROID__
+#ifdef _WIN32
     static SDL_Joystick *nano; SDL_GameController *gc;
     if (t == 1030) nano = plug();
     if (t == 1035 && nano) { static const uint8_t R[17] = { 1, 0x00, 0x80, 0x00, 0x00, 0xff, 0xff, 0x00, 0x80, 0x00, 0x00, 0xff, 0x03, 0x03, 0x41, 0x28, 0 }; bridge_feed(nano, R, 17); }      /* left stick up, right stick right, RT, cross right and down... */
@@ -1197,6 +1497,7 @@ static bool autostep(Auto *a, bool help, int mode, int pixel, int mi)          /
     if (a->coop) return cooptest(a);
     if (a->duo) return duotest(a);
     if (a->fing) return fingertest(a);
+    if (a->net) return nettest(a);
     if (a->wins) return wintest(a);
     if (a->taps) return taptest(a, pixel);
     if (a->game) return gametest(a);
@@ -1295,6 +1596,11 @@ static int filmrun(const char *name, int ww, int wh, int mode, int who, int fram
 int pick_files(const char *title, const char *text, const char *kinds, char *buf, size_t size, const char **file, int max);       /* pick.c */
 void pick_say(const char *title, const char *text);
 /* The game files are not there yet: whatever lies next to the program is taken without asking, else the player shows where they are. gone: thought better of it */
+#ifdef __APPLE__
+#define ASK "SuperHiredGuns braucht deine eigenen Dateien von Hired Guns (Amiga, 1993).\n\nWähle im nächsten Fenster eins davon aus:\n\n-  die fünf Disketten-Abbilder (ADF), alle zusammen markiert\n-  eine ZIP-Datei mit dem Spiel\n-  den Ordner der installierten Fassung\n\nDie Dateien werden einmal kopiert, das Original bleibt, wo es ist."
+#else
+#define ASK "SuperHiredGuns braucht deine eigenen Dateien von Hired Guns (Amiga, 1993).\n\nWähle im nächsten Fenster eins davon aus:\n\n-  die fünf Disketten-Abbilder (ADF), alle zusammen markiert\n-  eine ZIP-Datei mit dem Spiel\n-  die Datei \"Hired Guns\" im Ordner der installierten Fassung\n\nDie Dateien werden einmal in den Ordner \"daten\" neben dem Programm kopiert."
+#endif
 static bool takeover(const char *base, bool quiet, bool *gone)
 {
     char to[1100], fresh[1100], dir[1100]; static char buf[32768]; const char *file[64];
@@ -1302,10 +1608,14 @@ static bool takeover(const char *base, bool quiet, bool *gone)
     for (char *p = dir; *p; p++) if (*p == '\\') *p = '/';
     if (strlen(dir) > 1 && dir[strlen(dir) - 1] == '/') dir[strlen(dir) - 1] = 0;
     if (import_ok(to)) return false;                /* they are there; what is wrong is something else */
+#ifdef __APPLE__
+    const char *hg_Bundled(const char *name); const char *z = hg_Bundled("daten.zip");      /* only in a personal build */
+    if (z && import_zip(z, fresh) && import_settle(fresh, to)) return true;
+#endif
     if (import_search(dir, fresh, 2) && import_settle(fresh, to)) return true;
     import_clear(fresh);
     while (!quiet) {
-        const int n = pick_files("SuperHiredGuns", tr("SuperHiredGuns braucht deine eigenen Dateien von Hired Guns (Amiga, 1993).\n\nWähle im nächsten Fenster eins davon aus:\n\n-  die fünf Disketten-Abbilder (ADF), alle zusammen markiert\n-  eine ZIP-Datei mit dem Spiel\n-  die Datei \"Hired Guns\" im Ordner der installierten Fassung\n\nDie Dateien werden einmal in den Ordner \"daten\" neben dem Programm kopiert."), tr("Hired Guns auswählen"), buf, sizeof buf, file, 64);
+        const int n = pick_files("SuperHiredGuns", tr(ASK), tr("Hired Guns auswählen"), buf, sizeof buf, file, 64);
         if (!n) { *gone = true; return false; }
         if (import_files(file, n, fresh) && import_settle(fresh, to)) return true;
         import_clear(fresh);
@@ -1319,10 +1629,26 @@ static bool german(void)                              /* what the system speaks:
     SDL_Locale *l = SDL_GetPreferredLocales(); const bool g = l && l->language && !strncmp(l->language, "de", 2);
     SDL_free(l); return g;
 }
+/* A slow graphics chip: after a few seconds below 45 pictures a second the dots of the view get coarser by one step, as long as the player has never chosen their size. If that does not help, it was something else: back, and never again. */
+static bool s_pixset;
+static void quicken(int *pixel, float dt, bool measure)
+{
+    static float sum, rest, before; static int n, from;
+    if (s_pixset || !measure) { sum = rest = 0; n = 0; return; }
+    if (rest < 1.5f) { rest += dt; return; }                          /* loading and the first pictures do not count */
+    sum += dt; n++;
+    if (sum < 2.5f) return;
+    const float avg = sum / n; sum = 0; n = 0;
+    const int was = *pixel;
+    if (from && avg > before * .85f) { *pixel = from; from = 0; s_pixset = true; }
+    else if (avg > 1 / 45.f && *pixel < 3) { from = *pixel; before = avg; ++*pixel; rest = 0; note("PIXELGRÖSSE %.0s%d: LÄUFT SO FLÜSSIGER", "", *pixel); }
+    else from = 0;
+    if (getenv("HG_LAHM")) printf("   %.1f ms je Bild: Pixelgroesse %d -> %d\n", avg * 1000, was, *pixel);
+}
 static void savecfg(const char *name, int pixel)
 {
     FILE *f = fopen(name, "w");
-    if (f) { fprintf(f, "modus %d pixel %d effekte %d deutsch %d lautstaerke %d musik %d a1200 %d weich %d monster %d eigen %d nachladen %d kreuz %d farbe %d\n", s_modewas >= 0 ? s_modewas : s_mode, pixel, W.fx, g_lang, s_volfx, s_volmu, s_a1200, s_softpan, W.monmode, g_friendly, g_autoload, s_cross, s_crosscol); touch_save(f); fclose(f); }
+    if (f) { fprintf(f, "modus %d pixel %d effekte %d deutsch %d lautstaerke %d musik %d a1200 %d weich %d monster %d eigen %d nachladen %d kreuz %d farbe %d\n", s_modewas >= 0 ? s_modewas : s_mode, pixel, W.fx, g_lang, s_volfx, s_volmu, s_a1200, s_softpan, W.monmode, g_friendly, g_autoload, s_cross, s_crosscol); fprintf(f, "pixelwahl %d\n", s_pixset); touch_save(f); fclose(f); }
 }
 int main(int ac, char **av)
 {
@@ -1339,7 +1665,7 @@ int main(int ac, char **av)
         else if (ARG("--pixel")) pixel = atoi(av[++i]); else if (ARG("--bench")) bench = atoi(av[++i]); else if (ARG("--autotest")) autot = atoi(av[++i]);
         else if (ARG("--team")) sscanf(av[++i], "%d,%d,%d,%d", &g_team[0], &g_team[1], &g_team[2], &g_team[3]); else if (ARG("--char")) who = atoi(av[++i]) & 3; else if (ARG("--others")) allat = av[++i]; else if (ARG("--win")) win0 = atoi(av[++i]); else if (ARG("--item")) give = atoi(av[++i]); else if (ARG("--lang")) g_lang = atoi(av[++i]) & 1;
         else if (!strcmp(av[i], "--nofx")) W.fx = 0; else if (!strcmp(av[i], "--sichtbar")) shown = true; else if (!strcmp(av[i], "--koop")) coop = autot = 1; else if (!strcmp(av[i], "--befehle")) orders = autot = 1; else if (!strcmp(av[i], "--ausruestung")) gear = autot = 1; else if (!strcmp(av[i], "--spiel")) game = autot = 1; else if (!strcmp(av[i], "--karte-direkt")) direct = true; else if (!strcmp(av[i], "--vorfuehren2")) gear = autot = 1, s_show = true, help = false; else if (!strcmp(av[i], "--vorfuehren")) orders = autot = 1, s_show = true; else if (!strcmp(av[i], "--orig")) g_near = .5f; else if (!strcmp(av[i], "--kampf")) war = true; else if (!strcmp(av[i], "--waffen") && i + 1 < ac) guns = av[++i]; else if (!strcmp(av[i], "--mitte")) g_hold = 0; else if (!strcmp(av[i], "--parade")) parade = true; else if (!strcmp(av[i], "--boden")) back = true; else if (!strcmp(av[i], "--film") && i + 1 < ac) film = av[++i]; else if (!strcmp(av[i], "--nachladen") && i + 1 < ac) refill = atoi(av[++i]); else if (!strcmp(av[i], "--monster") && i + 1 < ac) foes = atoi(av[++i]); else if (!strcmp(av[i], "--stumm")) mute = true; else if (!strcmp(av[i], "--wav") && i + 1 < ac) wav = av[++i]; else if (!strcmp(av[i], "--bild") && i + 2 < ac) { picat = atoi(av[++i]); pic = av[++i]; } else if (!strcmp(av[i], "--vollbild")) full = 1; else if (!strcmp(av[i], "--forward")) fwd = true;
-        else if (!strcmp(av[i], "--gles")) g_es = true; else if (!strcmp(av[i], "--affe") && i + 1 < ac) { wild = true; game = true; autot = atoi(av[++i]); } else if (!strcmp(av[i], "--mitspieler")) { duo = true; game = true; autot = 1; } else if (!strcmp(av[i], "--fenster")) { winst = true; autot = 1; } else if (!strcmp(av[i], "--finger")) { fing = true; autot = 1; } else if (!strcmp(av[i], "--tippen")) { taps = true; game = true; autot = 1; } else if (!strcmp(av[i], "--help")) testhelp = true; else if (!strcmp(av[i], "--info")) infow = true; else if (!strcmp(av[i], "--use")) tuse = true;
+        else if (!strcmp(av[i], "--gles")) g_es = true; else if (!strcmp(av[i], "--netzhost")) { s_nettest = autot = 1; } else if (ARG("--netzfeldzug")) { s_nettest = 4; autot = 1; s_netaddr = av[++i]; } else if (ARG("--netzmenue")) { s_nettest = 5; autot = 1; game = true; s_netaddr = av[++i]; } else if (ARG("--netzwahl")) { s_nettest = 6; autot = 1; game = true; s_netaddr = av[++i]; } else if (ARG("--netzmit")) { s_nettest = 3; autot = 1; s_netaddr = av[++i]; } else if (ARG("--netzgast")) { s_nettest = 2; autot = 1; s_netaddr = av[++i]; } else if (!strcmp(av[i], "--affe") && i + 1 < ac) { wild = true; game = true; autot = atoi(av[++i]); } else if (!strcmp(av[i], "--mitspieler")) { duo = true; game = true; autot = 1; } else if (!strcmp(av[i], "--fenster")) { winst = true; autot = 1; } else if (!strcmp(av[i], "--finger")) { fing = true; autot = 1; } else if (!strcmp(av[i], "--tippen")) { taps = true; game = true; autot = 1; } else if (!strcmp(av[i], "--help")) testhelp = true; else if (!strcmp(av[i], "--info")) infow = true; else if (!strcmp(av[i], "--use")) tuse = true;
         else if (!strncmp(av[i], "--", 2) && (i == 1 || strncmp(av[i - 1], "--", 2))) { printf("Unbekannter Schalter: %s\n", av[i]); return 2; }          /* never opens a window by mistake */
     }
     bool test = shot || bench || (film && !autot), hidden = (test || autot) && !shown;
@@ -1347,6 +1673,7 @@ int main(int ac, char **av)
     if (pixel < 1) pixel = 1;
     SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
     if (autot) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    if (hidden) SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");      /* tests do not push themselves in front there */
     SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_VIDEO | (test ? 0u : SDL_INIT_GAMECONTROLLER) | (test || mute || (autot && !silent) ? 0u : SDL_INIT_AUDIO)) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     if (!test && !autot) g_lang = german();         /* tests speak German unless they are told otherwise */
@@ -1374,9 +1701,11 @@ int main(int ac, char **av)
     if (ok) for (int i = 0; i < 2; i++) { char p[1100]; snprintf(p, sizeof p, "%s%swaffen_%s.dat", *guns ? "" : base ? base : "", guns, i ? "rechts" : "mitte"); gfx_guns(p, i); }
     W.active = who;
     if (ok) ok = snd_init(alock);
+    if (autot || test || s_nettest || getenv("HG_OFFEN")) g_netport = TEST_PORT;
+    g_netlayout = sync_layout(); if (s_nettest) printf("Kennung %u\n", g_netlayout); g_netlocal = (autot || test) && !(s_netaddr && s_nettest != 4 && s_nettest != 5 && strcmp(s_netaddr, "127.0.0.1")) && !getenv("HG_NETZ");
     W.monmode = (test || autot) && !war ? MON_PEACE : MON_ORIG;
     if (ok) ok = loadmap(map);
-    if (ok && !test) ok = front_init(game ? "test_" : base ? base : "");
+    if (ok && !test) ok = front_init(game || s_nettest ? "test_" : base ? base : "");
     if (!ok) { fprintf(stderr, "Fehler: %s\n", g_err); if (!hidden) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "SuperHiredGuns", g_err, win); return 1; }
 
     if (test) {                                     /* hidden window, no sound, no controllers */
@@ -1440,7 +1769,14 @@ int main(int ac, char **av)
     if (!autot && !test) { s_mode = 2; g_touch = true; }       /* the whole screen for one figure: the buttons would cover the views of the others */
 #endif
     FILE *cf = autot ? NULL : fopen(cfg, "r");      /* settings next to the program */
-    if (cf) { int m, px_, fx, la, vf, vm, a12, so, mo = 0, ff = 0, al = 0, kr = 1, kf = 0; if (fscanf(cf, "modus %d pixel %d effekte %d deutsch %d lautstaerke %d musik %d a1200 %d weich %d monster %d eigen %d nachladen %d kreuz %d farbe %d", &m, &px_, &fx, &la, &vf, &vm, &a12, &so, &mo, &ff, &al, &kr, &kf) >= 8) { s_mode = m % 3; pixel = px_ < 1 || px_ > 5 ? 1 : px_; W.fx = fx & 1; g_lang = la & 1; s_volfx = vf % 101; s_volmu = vm % 101; s_a1200 = a12; s_softpan = so; W.monmode = mo < 0 || mo > 2 ? 0 : mo; g_friendly = ff == 1; g_autoload = al == 1; s_cross = kr < 0 || kr > 2 ? 1 : kr; s_crosscol = kf < 0 || kf > 2 ? 0 : kf; touch_load(cf); } fclose(cf); }
+    if (cf) { int m, px_, fx, la, vf, vm, a12, so, mo = 0, ff = 0, al = 0, kr = 1, kf = 0; if (fscanf(cf, "modus %d pixel %d effekte %d deutsch %d lautstaerke %d musik %d a1200 %d weich %d monster %d eigen %d nachladen %d kreuz %d farbe %d", &m, &px_, &fx, &la, &vf, &vm, &a12, &so, &mo, &ff, &al, &kr, &kf) >= 8) { s_mode = m % 3; pixel = px_ < 1 || px_ > 5 ? 1 : px_; W.fx = fx & 1; g_lang = la & 1; s_volfx = vf % 101; s_volmu = vm % 101; s_a1200 = a12; s_softpan = so; W.monmode = mo < 0 || mo > 2 ? 0 : mo; g_friendly = ff == 1; g_autoload = al == 1; s_cross = kr < 0 || kr > 2 ? 1 : kr; s_crosscol = kf < 0 || kf > 2 ? 0 : kf; int set_ = pixel > 1; if (fscanf(cf, " pixelwahl %d", &set_) != 1) set_ = pixel > 1; s_pixset = set_ != 0; touch_load(cf); } fclose(cf); }
+#ifdef __APPLE__                                        /* screens with very fine dots: half as many for the view are still sharp, and four times faster */
+    if (!autot && !cf && win) { int dw, dh; SDL_GL_GetDrawableSize(win, &dw, &dh); if ((double)dw * dh > 4.2e6) pixel = 2; }
+#endif
+#ifdef __ANDROID__
+    if (SDL_ShortSide() > 0 && SDL_ShortSide() < 540) g_touchsize = 1.2f;
+#endif
+    if (getenv("HG_HANDY")) g_touchsize = 1.2f;
     soundset();
     if (silent && (!SDL_GetCurrentAudioDriver() || strcmp(SDL_GetCurrentAudioDriver(), "dummy"))) silent = false;
     if ((!autot || silent) && !mute) {              /* sound only in the real program; hidden tests get no device or the silent one */
@@ -1464,11 +1800,12 @@ int main(int ac, char **av)
     Auto at_ = { 0 };                               /* self test: only a virtual controller, never the real ones */
     if (autot) {
         int id = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
-        at_.coop = coop; at_.orders = orders; at_.gear = gear; at_.game = game; at_.taps = taps; at_.wins = winst; at_.fing = fing; at_.duo = duo; at_.wild = wild; at_.len = autot; at_.j = id >= 0 ? SDL_JoystickOpen(id) : NULL;
+        at_.coop = coop; at_.orders = orders; at_.gear = gear; at_.game = game; at_.taps = taps; at_.wins = winst; at_.fing = fing; at_.duo = duo; at_.wild = wild; at_.net = s_nettest; at_.len = autot; at_.j = id >= 0 ? SDL_JoystickOpen(id) : NULL;
         if (!at_.j) { printf("virtueller Controller: %s\n", SDL_GetError()); return 1; }
         axis(&at_, SDL_CONTROLLER_AXIS_TRIGGERLEFT, -32768); axis(&at_, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, -32768);
     }
     Uint64 last = SDL_GetPerformanceCounter();
+    if (autot && getenv("HG_OFFEN")) { s_nettest = s_nettest ? s_nettest : 1; net_open(); }          /* any self test with an open game: guests take part */
     if (game) front_wipe();                         /* self test: begins without saved games of its own */
     if (game || (!autot && !direct)) { front_open(F_TITLE); help = false; }
     while (run) {
@@ -1482,9 +1819,11 @@ int main(int ac, char **av)
         Char *a = &W.ch[W.active];
         Input *me = &in[W.active];
         if (autot && !autostep(&at_, help, s_mode, pixel, mi)) { printf("Selbsttest: %d Fehler, %d Tastendruecke, Karte %d, GL-Fehler %x, %.0f Bilder/s\n", at_.fail, at_.keys, W.L.num, glGetError(), fps); run = false; }
-#ifndef __ANDROID__
+#ifdef _WIN32
         bridge_step();
 #endif
+        if (guest()) { if (!guest_listen() && !autot) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "SuperHiredGuns", g_err, win); if (guest() && front_screen() == F_TITLE) { net_close(); guest_over(); front_open(F_TITLE); } } else host_listen(front_screen() == F_NONE);
+        if (front != (front_screen() != F_NONE)) continue;             /* a message has opened or closed a page */
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) run = false;
             else if (e.type == SDL_CONTROLLERDEVICEADDED) {
@@ -1499,7 +1838,7 @@ int main(int ac, char **av)
                 bool late = clock > 2 || coop;      /* plugged in while playing: joins at once; lying around since the start: joins with the first button */
                 if (s_p1 < 0 && (!late || clock - kbd > 30)) s_p1 = i; else if (late) join(i); else s_pads[i].wait = true;
             }
-#ifndef __ANDROID__
+#ifdef _WIN32
             else if (e.type == SDL_JOYDEVICEADDED) {         /* something that is no controller to SDL */
                 if (autot || SDL_IsGameController(e.jdevice.which) || SDL_JoystickIsVirtual(e.jdevice.which)) continue;
                 if (SDL_JoystickGetDeviceVendor(e.jdevice.which) == 0x045e && bridge_open(SDL_JoystickGetDeviceProduct(e.jdevice.which))) continue;
@@ -1508,13 +1847,14 @@ int main(int ac, char **av)
                 if (j) SDL_JoystickClose(j);
             }
 #endif
-            else if (e.type == SDL_CONTROLLERDEVICEREMOVED) { for (int i = 0; i < 4; i++) if (s_pads[i].c && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(s_pads[i].c)) == e.cdevice.which) leave(i, true);
+            else if (e.type == SDL_CONTROLLERDEVICEREMOVED) { for (int i = 0; i < 4; i++) if (s_pads[i].c && !isfar(i) && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(s_pads[i].c)) == e.cdevice.which) leave(i, true);
 #ifdef __ANDROID__
                 if (!autot && s_p1 < 0 && !others() && clock - kbd > 30 && front_screen() == F_NONE) { front_open(F_PAUSE); front_hint("Controller getrennt"); }
 #endif
             }
             else if (front && e.type == SDL_KEYDOWN) {
                 s_pad = false; if (!autot) kbd = clock;
+                if (front_screen() == F_NET && front_type((int)e.key.keysym.sym)) continue;
                 switch (e.key.keysym.sym) {
                 case SDLK_UP: case SDLK_w: nav.dy = -1; break;
                 case SDLK_DOWN: case SDLK_s: nav.dy = 1; break;
@@ -1568,7 +1908,7 @@ int main(int ac, char **av)
                 s_arrow = 0;
                 capture(false, !autot); away = true;
 #ifdef __ANDROID__                                      /* the system may end the app at any time once it is in the background */
-                if (!autot) { if (front_screen() == F_NONE) front_open(F_PAUSE); front_suspend(&W); savecfg(cfg, pixel); }
+                if (!autot) { if (guest() && s_mirrored) guest_over(); if (front_screen() == F_NONE) front_open(F_PAUSE); front_suspend(&W); savecfg(cfg, pixel); }
 #endif
             }
             else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
@@ -1598,7 +1938,7 @@ int main(int ac, char **av)
                 case SDLK_PAGEUP: dmap = -!W.goal; break;
                 case SDLK_F1: help = !help; break;
                 case SDLK_F2: W.fx = !W.fx; W.npart = 0; info = 3; break;
-                case SDLK_F3: pixel = pixel >= 5 ? 1 : pixel + 1; info = 3; break;
+                case SDLK_F3: pixel = pixel >= 5 ? 1 : pixel + 1; s_pixset = true; info = 3; break;
                 case SDLK_F4: g_lang ^= 1; say(&W, g_lang ? "SPRACHE: DEUTSCH" : "LANGUAGE: ENGLISH"); break;
                 case SDLK_F5: s_juke = s_juke + 1 >= SONGS ? -1 : s_juke + 1; note("MUSIK: %s", snd_songname(s_juke), 0); break;
                 case SDLK_F6: s_a1200 = !s_a1200; soundset(); note("KLANGBILD: %s", s_a1200 ? "AMIGA 1200, HELL" : "AMIGA 500, WARM", 0); break;
@@ -1628,7 +1968,7 @@ int main(int ac, char **av)
             const int turn = front_turn();
             bool there_ = false;
             g_pads = 0; g_newpad = g_okpad = -1;
-            for (int i = 0; i < 4; i++) if (s_pads[i].c) { g_pads++; there_ |= (i == s_p1 ? 1 : s_pads[i].num) == turn; }
+            for (int i = 0; i < 4; i++) if (s_pads[i].c && !isfar(i)) { g_pads++; there_ |= (i == s_p1 ? 1 : s_pads[i].num) == turn; }
             if (front_screen() != F_KEYS) touch_reset();
             else {                                  /* arranging the buttons */
                 int dw, dh; SDL_GL_GetDrawableSize(win, &dw, &dh);
@@ -1636,16 +1976,18 @@ int main(int ac, char **av)
                 if (touch_arranged()) nav.back = true;
                 if (nav.back && !autot) savecfg(cfg, pixel);                  /* at once: an app may be ended at any time */
             }
-            memset(g_nav, 0, sizeof g_nav); memset(g_here, 0, sizeof g_here);
-            g_here[1] = true; for (int i = 0; i < 4; i++) if (s_pads[i].c && i != s_p1 && s_pads[i].num >= 2) g_here[s_pads[i].num] = true;
-            if (turn > 1 && there_) memset(&nav, 0, sizeof nav);                    /* somebody else's turn: the keyboard has to wait */
+            if (!s_mirrored) memset(g_here, 0, sizeof g_here);
+            memset(g_nav, 0, sizeof g_nav); for (int g = 0; g < GUESTS; g++) if (s_farpad[g] >= 0) there_ |= s_pads[s_farpad[g]].num == turn;
+            if (!s_mirrored) g_here[1] = true;
+            if (!guest()) for (int i = 0; i < 4; i++) if (s_pads[i].c && i != s_p1 && s_pads[i].num >= 2) g_here[s_pads[i].num] = true;
+            if (turn > 1 && there_ && !guest()) memset(&nav, 0, sizeof nav);                    /* somebody else's turn: the keyboard has to wait */
             g_nav[1] = nav;
             bool look = autot || (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS);
             if (grab) capture(false, !autot);
             away = true;
             for (int i = 0; i < 4 && look; i++) {
                 SDL_GameController *p = s_pads[i].c;
-                if (!p) continue;
+                if (!p || isfar(i)) continue;
                 uint32_t b = 0, d;
                 for (int k = 0; k < SDL_CONTROLLER_BUTTON_MAX; k++) if (SDL_GameControllerGetButton(p, k)) b |= 1u << k;
                 d = b & ~s_pads[i].was; s_pads[i].was = b;
@@ -1670,7 +2012,7 @@ int main(int ac, char **av)
                 if (d & BT(RIGHTSHOULDER)) v.dx = 1;
                 if (v.ok && num < 2 && i != s_p1) g_newpad = i;
                 if (num) { Nav *o = &g_nav[num]; o->dx += v.dx; o->dy += v.dy; o->ok |= v.ok; o->back |= v.back; o->x |= v.x; o->y |= v.y; o->start |= v.start; }
-                if (turn && there_ && num != turn) continue;
+                if (turn && there_ && num != turn && !guest()) continue;
                 if (v.ok) g_okpad = i;
                 if (v.dx) nav.dx = v.dx;
                 if (v.dy) nav.dy = v.dy;
@@ -1678,9 +2020,21 @@ int main(int ac, char **av)
             }
             const int set[OPT_COUNT] = { s_mode, pixel, s_cross, s_crosscol, W.fx != 0, g_lang, s_volfx, s_volmu, s_a1200, s_softpan, W.monmode, g_friendly, g_autoload };
             memcpy(g_opt, set, sizeof set);
-            int cmd = front_step(&W, &nav, dt);
+            for (int g = 0; g < GUESTS; g++) if (s_farpad[g] >= 0) {                              /* those at other machines: their own choice, nothing else */
+                const FarNav v = s_farnav[g]; const int num = s_pads[s_farpad[g]].num; memset(&s_farnav[g], 0, sizeof s_farnav[g]);
+                if (num < 2) continue;
+                if (front_screen() == F_WHO) { g_nav[num].dx = v.dx; g_nav[num].ok = v.ok; g_nav[num].pick = v.pick; }
+                if (turn == num) { nav.dx = v.dx; nav.ok = v.ok; nav.x = v.back; }
+            }
+            int cmd = C_NONE;
+            if (guest() && s_mirrored) {
+                if (nav.start || (nav.back && !(front_screen() == F_TEAM && front_turn() == g_me))) { guest_over(); front_open(F_PAUSE); }         /* one's own menu */
+                else if (nav.dx || nav.ok || nav.back || nav.x) { const FarNav v = { (int8_t)nav.dx, nav.ok, nav.back || nav.x, (uint8_t)nav.pick }; net_send(0, M_NAV, &v, sizeof v); }
+            } else cmd = front_step(&W, &nav, dt);
+            if (guest() && front_screen() == F_NONE && s_hoststate == ST_ELSE) front_open(F_NETWAIT);       /* left one's own menu, but there is no mission at the moment */
+            if (guest() && front_behind() && !s_mirrored) guest_step(&(Input){ 0 }, dt);       /* a guest's menu does not stop the game of the others */
             if (cmd == C_OPTIONS) {
-                s_mode = g_opt[OPT_VIEW]; pixel = g_opt[OPT_PIXEL]; s_cross = g_opt[OPT_CROSS]; s_crosscol = g_opt[OPT_CROSSCOL]; g_lang = g_opt[OPT_LANG]; s_volfx = g_opt[OPT_VOLFX]; s_volmu = g_opt[OPT_VOLMU]; s_a1200 = g_opt[OPT_CHIP]; s_softpan = g_opt[OPT_PAN]; W.monmode = g_opt[OPT_MON]; g_friendly = g_opt[OPT_FRIEND] != 0; g_autoload = g_opt[OPT_LOAD] != 0;
+                s_mode = g_opt[OPT_VIEW]; if (pixel != g_opt[OPT_PIXEL]) s_pixset = true; pixel = g_opt[OPT_PIXEL]; s_cross = g_opt[OPT_CROSS]; s_crosscol = g_opt[OPT_CROSSCOL]; g_lang = g_opt[OPT_LANG]; s_volfx = g_opt[OPT_VOLFX]; s_volmu = g_opt[OPT_VOLMU]; s_a1200 = g_opt[OPT_CHIP]; s_softpan = g_opt[OPT_PAN]; W.monmode = g_opt[OPT_MON]; g_friendly = g_opt[OPT_FRIEND] != 0; g_autoload = g_opt[OPT_LOAD] != 0;
                 if (W.fx != g_opt[OPT_FX]) { W.fx = g_opt[OPT_FX]; W.npart = 0; }
                 if (s_mode) s_modewas = -1;             /* chosen on purpose, also with several players */
                 soundset();
@@ -1692,7 +2046,10 @@ int main(int ac, char **av)
                 s_p1 = g_okpad >= 0 ? g_okpad : g_players > 1 ? -1 : s_p1;
             }
             if (cmd == C_SEAT && g_newpad >= 0) { s_pads[g_newpad].num = g_seat; s_pads[g_newpad].wait = true; }
-            if (cmd == C_SWAP) { seat(false); cmd = C_RESUME; }
+            if (cmd == C_SWAP) {                    /* whoever gave a figure away and has another one leaves it */
+                for (int i = 0; i < 4; i++) if (s_pads[i].c && i != s_p1 && s_pads[i].ch >= 0 && g_own[s_pads[i].ch] != s_pads[i].num) for (int c = 0; c < 4; c++) if (g_own[c] == s_pads[i].num && !W.ch[c].dead) { W.ch[s_pads[i].ch].win = WIN_VIEW; s_pads[i].ch = -1; break; }
+                seat(false); cmd = C_RESUME;
+            }
             if (cmd == C_QUIT) { if (at_.wild) front_open(F_TITLE); else run = false; }
             else if (cmd == C_PLAY) fine = play(true);
             else if (cmd == C_LOADED) fine = play(false);
@@ -1723,7 +2080,7 @@ int main(int ac, char **av)
         if (away && !s_fingers && (autot || (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS))) { away = false; capture(true, !autot); relx = rely = 0; }      /* back from a menu or another window: no click needed */
 #endif
 #ifdef __ANDROID__
-        { bool pads = false; for (int i = 0; i < 4; i++) pads |= s_pads[i].c != NULL; if (!pads) s_fingers = true; }           /* nothing connected: the buttons are there from the start */
+        { bool pads = false; for (int i = 0; i < 4; i++) pads |= s_pads[i].c && !isfar(i); if (!pads) s_fingers = true; }           /* nothing connected: the buttons are there from the start */
 #endif
         if (s_fingers) {
             int dw, dh; bool stop = false;
@@ -1751,13 +2108,14 @@ int main(int ac, char **av)
             SDL_GameController *p = P->c;
             bool one = i == s_p1;
             s_by = 1;
-            if (!p || !focus) continue;
+            if (!p || !focus || isfar(i)) continue;
             #define AX(x) SDL_GameControllerGetAxis(p, SDL_CONTROLLER_AXIS_##x)
             #define BIT(n) (1u << SDL_CONTROLLER_BUTTON_##n)
             uint32_t b = 0;
             for (int k = 0; k < SDL_CONTROLLER_BUTTON_MAX; k++) if (SDL_GameControllerGetButton(p, k)) b |= 1u << k;
             uint32_t d = b & ~P->was, u = P->was & ~b;
             P->was = b;
+            if (guest() && !one) { if (d && s_p1 < 0) s_p1 = i; continue; }          /* only one player at the machine of a guest */
             if (!one && P->ch < 0) { if (d & ~BIT(BACK)) { if (s_p1 < 0 && ((d & BIT(START)) || clock - kbd > 30)) { s_p1 = i; P->wait = P->back = P->combo = false; } else join(i); } continue; }       /* waiting: START plays along with the keyboard, any other button joins */
             int c = one ? W.active : P->ch;
             s_by = one ? 1 : P->num;
@@ -1796,6 +2154,7 @@ int main(int ac, char **av)
                 if (d & BIT(BACK)) P->back = true;  /* a fresh press, not one held while plugging in */
                 if (d & ~BIT(BACK)) P->combo = true;
                 if (d & BIT(A)) q->force = true;
+                if (one && guest()) continue;
                 if (one && (d & BIT(B))) { s_p1 = -1; if (!join(i)) s_p1 = i; continue; }                       /* keyboard and controller become two players */
                 if (one) {
                     if ((d & BIT(RIGHTSHOULDER)) && !W.goal) dmap = 1;         /* other maps only on the testing ground */
@@ -1831,21 +2190,29 @@ int main(int ac, char **av)
             }
             if (d & BIT(START)) { if (help || (autot && !game)) help = !help; else front_open(F_PAUSE); }
         }
-        s_by = 1; leads();
-        memcpy(s_hum, hum, sizeof s_hum);
+        s_by = 1;
+        if (guest()) {
+            dmap = 0; if (sw) { const int8_t v = (int8_t)sw; net_send(0, M_SWITCH, &v, 1); sw = 0; }
+            guest_step(&in[W.active], dt);
+        } else { host_inputs(in, hum); leads(); memcpy(s_hum, hum, sizeof s_hum); }
         if (dmap) {
             mi = (mi + dmap + nm) % nm;
             if (!loadmap(maps[mi])) { if (autot) { printf("Karte %d: %s\n", maps[mi], g_err); return 1; } SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "SuperHiredGuns", g_err, win); break; }
             info = 4; last = SDL_GetPerformanceCounter(); continue;
         }
-        leads();
-        if (!(help && W.goal)) { world_step(&W, in, hum, dt); deaths(dt); remarks(dt); }                    /* reading the help stops the mission */
+        if (!guest()) {
+            leads(); g_sndtap = net_mode() == NET_HOST ? sync_sound : NULL;
+            if (!(help && W.goal) || others()) { world_step(&W, in, hum, dt); deaths(dt); remarks(dt); }            /* reading the help stops the mission, unless somebody else is playing */
+            g_sndtap = NULL;
+        }
         if (sw) lead(sw >= 10 ? sw - 10 : freechar(1, W.active, sw));
         cmd_step(dt);
+        if (!guest()) host_tell(front_screen() != F_NONE);
         snd_song(W.overt > 0 ? 10 : s_juke >= 0 ? s_juke : help ? 0 : -1);             /* title music while the help page is open */
         int dw, dh;
         SDL_GL_GetDrawableSize(win, &dw, &dh);
         if (dw > 16 && dh > 16) draw(dw, dh, s_mode, pixel, dt, help, info, fps);
+        if (!autot || getenv("HG_LAHM")) quicken(&pixel, getenv("HG_LAHM") ? (float)atof(getenv("HG_LAHM")) / (getenv("HG_STARR") ? 1 : pixel * pixel) : dt, front_screen() == F_NONE && (!help || autot) && (autot || (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS)));
         if (wf) wavput(wf, 800);
         if (film && fo) { static uint8_t *o; if (!o) o = malloc((size_t)dw * dh * 4); if (o) { gfx_read(dw, dh, o); fwrite(o, 4, (size_t)dw * dh, fo); } }
         if (autot && pic && at_.f == picat) { uint8_t *o = malloc((size_t)dw * dh * 4); if (o) { gfx_read(dw, dh, o); png_write(pic, dw, dh, o, true); free(o); } }
@@ -1856,6 +2223,8 @@ int main(int ac, char **av)
     if (silent) printf("%d Tonpuffer geliefert\n", s_calls);
     if (autot) for (int b = 0; b < 3; b++) { printf("Klang %s:", b == 0 ? "Chip" : b == 1 ? "Fast" : "Extra"); for (int i = 1; i < 32; i++) if (snd_count[b][i]) printf(" %d:%d", i, snd_count[b][i]); printf("\n"); }
     if (s_dev) SDL_CloseAudioDevice(s_dev);
+    if (guest()) guest_over();
+    net_close();
     if (!autot) { front_suspend(&W); savecfg(cfg, pixel); }      /* closing the window in a mission keeps it */
     SDL_GL_DeleteContext(ctx); SDL_DestroyWindow(win); SDL_Quit();
     return at_.fail != 0;

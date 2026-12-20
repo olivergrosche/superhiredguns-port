@@ -21,7 +21,7 @@ for a, b in re.findall(r'\{\s*' + LIT + r',\s*' + LIT + r'\s*\}', t[t.index('but
 for a, b in re.findall(r'\{\s*' + LIT + r',\s*' + LIT + r'\s*\}', t[t.index('first start under Android'):]):
     if max(len(a), len(b)) > 49: fail('zu lang fuer die Startseite:', a, '|', b)
 src = ''
-for f in ('front.c', 'main.c', 'orders.c', 'items.c', 'touch.c', 'win.c', 'world.c', 'data.c', 'gfx.c', 'sound.c', '../android/src/android.c'):
+for f in ('front.c', 'main.c', 'orders.c', 'items.c', 'touch.c', 'win.c', 'world.c', 'data.c', 'gfx.c', 'sound.c', 'net.c', 'sync.c', '../android/src/android.c'):
     s = open(R + '/src/' + f, encoding='utf-8').read()
     if f == 'main.c':                                            # without the self tests
         a = s.index('/* ---------------------------------------------------------------- self test with a virtual controller */'); s = s[:a] + s[s.index('int pick_files(const char *title'):]
@@ -34,7 +34,7 @@ lits = set(re.findall(LIT, src))
 for d in de:
     if d not in lits: fail('unbenutzt:', d)
 OK = re.compile(r'^(?:[A-Za-z]+/.*|.*\.(?:dat|ger|eng|pic|sav|gfx|map|font|neu|cpr|txt|zip)|[^A-Za-zäöüÄÖÜ]*|(?:[^A-Za-zäöüÄÖÜ]*%[-+0-9.]*l*[a-zX])+[^A-Za-zäöüÄÖÜ]*|P%d|[ABXY]|rb|wb|[rw]|--.*|u[A-Z]\w*(?:\[%d\])?|[äöüÄÖÜ]|/storage.*|%s(?:daten|spielstaende|\.alt%ld)|%dx%d|%d x %s|OpenGL %s: %\.200s|modus .*| ?taste .*|egl.*|\s*(?:\\[rn])+)$')
-SAME = {'Super', 'SuperHiredGuns', 'SUPERHIREDGUNS', 'WER1', 'Nano', 'START', 'START:', 'PAUSE:', 'F1', 'Space', 'English', 'Deutsch', 'SPRACHE: DEUTSCH', 'LANGUAGE: ENGLISH', 'LB  RB', 'X SHOTS', 'RNC\\1', 'ES 3', 'Framebuffer %d', 'HGW2', 'Hired Guns', 'IDAT', 'IEND', 'IHDR', 'SDL_AUDIODRIVER', 'SDL_WINDOW_ACTIVATE_WHEN_SHOWN', '\\x89PNG\\r\\n\\x1a\\n', 'aaudio', 'de', 'dummy', 'figure checksum %02x', 'gl', 'hiredguns', 'libGLESv3.so', 'mitte', 'rechts', 'permonitorv2', 'test_', 'BODY', 'VHDR', 'MMD0',
+SAME = {'Super', 'SuperHiredGuns', 'SUPERHIREDGUNS', 'WER1', 'Nano', 'START', 'START:', 'PAUSE:', 'F1', 'Space', 'English', 'Deutsch', 'SPRACHE: DEUTSCH', 'LANGUAGE: ENGLISH', 'LB  RB', 'X SHOTS', 'RNC\\1', 'ES 3', 'Framebuffer %d', 'HGW2', 'Hired Guns', 'IDAT', 'IEND', 'IHDR', 'SDL_AUDIODRIVER', 'SDL_WINDOW_ACTIVATE_WHEN_SHOWN', 'SDL_MAC_BACKGROUND_APP', '\\x89PNG\\r\\n\\x1a\\n', 'aaudio', 'de', 'dummy', 'figure checksum %02x', 'gl', 'hiredguns', 'libGLESv3.so', 'mitte', 'rechts', 'permonitorv2', 'test_', 'HG_OFFEN', 'HG_LAHM', 'HG_STARR', 'HG_HANDY', 'pixelwahl %d\\n', 'pixelwahl %d', ' pixelwahl %d', 'front_state() needs more room', 'HG_STILL', 'HG_NETZ', 'BODY', 'VHDR', 'MMD0',
         '%3d Felder, Ebenen %d-%d, angestossen %d, in der Wand %d', 'Figur %d kaputt: %.2f %.2f %.2f'}       # names of things and messages of tests
 for x in sorted(lits - set(de) - SAME):
     if not OK.match(x): fail('ohne englischen Text:', x)

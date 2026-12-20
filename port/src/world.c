@@ -306,7 +306,7 @@ Part *padd(World *w, int type, float x, float y, float z, float vx, float vy, fl
 {
     static Part trash;
     Part *p = w->npart < MAXPART ? &w->part[w->npart++] : &trash;
-    *p = (Part){ x, y, z, vx, vy, vz, life, life, size, 0, 0, { PAL[col][0], PAL[col][1], PAL[col][2] }, type, 0 };
+    *p = (Part){ x, y, z, vx, vy, vz, life, life, size, 0, 0, { PAL[col][0], PAL[col][1], PAL[col][2] }, type, 0, 1 };
     return p;
 }
 
@@ -823,7 +823,7 @@ void eject(World *w, int who, int kind, bool drop)
     float rx = cosf(c->yaw), ry = sinf(c->yaw), sp = sinf(c->pitch), cq = cosf(c->pitch), fx = sinf(c->yaw) * cq, fy = -cosf(c->yaw) * cq, ux = -sinf(c->yaw) * sp, uy = cosf(c->yaw) * sp;
     float pr = g_hold ? .20f : .03f, pu = g_hold ? -.075f : -.1f, o = drop ? (frnd() - .5f) * .7f : .8f + frnd() * 1.1f, v = drop ? .1f + frnd() * .4f : .1f + frnd() * .5f;
     if (!w->fx) return;
-    w->shell[w->nshell++ % MAXSHELL] = (Shell){ true, false, c->x + fx * .4f + rx * pr + ux * pu, c->y + fy * .4f + ry * pr + uy * pu, c->z + EYE + sp * .4f + cq * pu - (drop ? .1f : 0),
+    w->shell[w->nshell++ % MAXSHELL] = (Shell){ true, false, true, c->x + fx * .4f + rx * pr + ux * pu, c->y + fy * .4f + ry * pr + uy * pu, c->z + EYE + sp * .4f + cq * pu - (drop ? .1f : 0),
         rx * o + fx * v + c->vx, ry * o + fy * v + c->vy, drop ? -.2f - frnd() * .4f : 1.1f + frnd() * .6f, frnd() * 6.28f, 9 + frnd() * 14, kind };
 }
 int facing(float fig, float view)        /* picture number: 0 front, 1 looks left, 2 looks right, 3 back */
@@ -1099,6 +1099,14 @@ static void trail(World *w, const Char *c)
     t = w->trail[w->ntrail++]; t[0] = c->x; t[1] = c->y; t[2] = c->z;
 }
 
+void world_visuals(World *w, float dt)
+{
+    int wet = -1;                                                   /* endless sound of the place, or water as soon as one of the four stands in it */
+    particles(w, dt);
+    shells(w, dt);
+    for (int i = 0; i < 4 && wet < 0; i++) { uint32_t c = cellat(w, (int)floorf(w->ch[i].x), (int)floorf(w->ch[i].y), (int)floorf(w->ch[i].z + .3f)); if (!border(c) && (c & C_WATER)) wet = WATERT(c); }
+    snd_ambience(w->L.atmos, wet);
+}
 void world_step(World *w, const Input in[4], const bool human[4], float dt)
 {
     if (dt > .05f) dt = .05f;
@@ -1179,11 +1187,7 @@ void world_step(World *w, const Input in[4], const bool human[4], float dt)
     for (int i = 0; i < 16; i++) w->hit[i].life -= dt;
     for (int i = 0; i < MAXLIGHT; i++) if (w->lt[i].life > 0) w->lt[i].life -= dt;
     if (w->fx) ambience(w, dt);
-    particles(w, dt);
-    shells(w, dt);
-    int wet = -1;                                                   /* endless sound of the place, or water as soon as one of the four stands in it */
-    for (int i = 0; i < 4 && wet < 0; i++) { uint32_t c = cellat(w, (int)floorf(w->ch[i].x), (int)floorf(w->ch[i].y), (int)floorf(w->ch[i].z + .3f)); if (!border(c) && (c & C_WATER)) wet = WATERT(c); }
-    snd_ambience(w->L.atmos, wet);
+    world_visuals(w, dt);
     if (frnd() < dt * 10 * 101 / 65536) snd_sfx(SB_EXTRA, 4, V_DRIP, 32, 128, SP_NONE);                                      /* now and then a drop falls */
     if (frnd() < dt * 10 * 101 / 65536) snd_sfx(SB_EXTRA, 16, V_AIR, 30 + (int)(frnd() * 32), 450, SP_WIDE);      /* and thunder rolls */
 }

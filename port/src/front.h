@@ -3,11 +3,12 @@
 #define HG_FRONT_H
 #include "hg.h"
 enum { G_TEST, G_CAMPAIGN, G_ACTION, G_TRAINING };
-enum { F_NONE, F_TITLE, F_KIND, F_LIST, F_TEAM, F_WORLD, F_ASK, F_BRIEF, F_PAUSE, F_FAILED, F_DONE, F_OUTRO, F_SLOTS, F_OPTIONS, F_PLAYERS, F_JOIN, F_WHO, F_KEYS };                         /* F_KEYS: arranging the finger buttons; they are drawn by touch.c */
+enum { F_NONE, F_TITLE, F_KIND, F_LIST, F_TEAM, F_WORLD, F_ASK, F_BRIEF, F_PAUSE, F_FAILED, F_DONE, F_OUTRO, F_SLOTS, F_OPTIONS, F_PLAYERS, F_JOIN, F_WHO, F_KEYS, F_NET, F_NETWAIT, F_COUNT };                         /* F_KEYS: arranging the finger buttons; they are drawn by touch.c */
 enum { C_NONE, C_QUIT, C_PLAY, C_RESUME, C_LOADED, C_TEST, C_HELP, C_OPTIONS, C_FIRST, C_SEAT, C_SWAP };            /* what the main program has to do */
 typedef struct { bool dead; int physique, agility, experience, kills; Slot hand, bag[BAG]; } Member;
 typedef struct { int kind, team[4], place, dest, missions, fallen, carry; bool seen[48]; Member m[4]; } Game;     /* carry = the members bring what they had */
-typedef struct { int dx, dy; bool ok, back, x, y, start; float ax, ay; } Nav;
+typedef struct { int dx, dy; bool ok, back, x, y, start; float ax, ay; int pick; } Nav;          /* pick = 1 + figure a finger has tapped */
+typedef struct { int8_t dx; uint8_t ok, back, pick; } FarNav;                         /* what a player at another machine may do on a page of the host */
 enum { OPT_VIEW, OPT_PIXEL, OPT_CROSS, OPT_CROSSCOL, OPT_FX, OPT_LANG, OPT_VOLFX, OPT_VOLMU, OPT_CHIP, OPT_PAN, OPT_MON, OPT_FRIEND, OPT_LOAD, OPT_KEYS, OPT_COUNT };
 extern int g_opt[OPT_COUNT];                    /* the main program puts its settings in before front_step() and takes them back after C_OPTIONS */
 extern Game g_game;
@@ -24,6 +25,15 @@ bool front_behind(void);                        /* pause: the mission stands beh
 void front_tap(float x, float y, Nav *n);       /* mouse or finger on the last picture drawn: chooses what lies there */
 bool front_spot(int kind, int val, float *x, float *y);                         /* for the self test: where to tap; kind 0 entry, 1 step, 2 undo, 3 ok, 4 place on the map */
 void front_hint(const char *t);
+/* other machines: the pages on which everybody takes part are shown there too, with the same numbers */
+extern int g_me;                                /* number of the player at this machine, 0 = has no seat yet */
+extern bool g_away[5];                          /* players who sit at another machine, seen from this one */
+enum { MIRROR = 2048 };                         /* room for front_state() */
+bool front_shared(void);                        /* is this one of those pages? */
+size_t front_state(void *o, int you);           /* host */
+bool front_mirror(const void *d, size_t n);     /* guest: shows the page of the host */
+int  front_seat(void);                          /* host: somebody from another machine is there: his number, 0 = no seat to be had on this page */
+bool front_type(int key);                       /* a key on the page of the network game: part of an address? */
 extern bool g_touch;                            /* the last input was a finger: the hints at the bottom say so */
 int  front_step(World *w, const Nav *n, float dt);                              /* returns C_... */
 void front_draw(const World *w, int W, int H, bool pad);

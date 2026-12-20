@@ -127,6 +127,7 @@ static JNIEnv *env(void) { static _Thread_local JNIEnv *e; if (!e) (*A->activity
 static jmethodID method(const char *n, const char *sig) { JNIEnv *e = env(); jclass c = (*e)->GetObjectClass(e, A->activity->clazz); jmethodID m = (*e)->GetMethodID(e, c, n, sig); (*e)->DeleteLocalRef(e, c); if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); return NULL; } return m; }
 static bool mayread(void) { jmethodID m = method("mayRead", "()Z"); return m && (*env())->CallBooleanMethod(env(), A->activity->clazz, m); }
 static void askread(void) { jmethodID m = method("askRead", "()V"); if (m) (*env())->CallVoidMethod(env(), A->activity->clazz, m); }
+int SDL_ShortSide(void) { return A && A->config ? AConfiguration_getSmallestScreenWidthDp(A->config) : 0; }
 void SDL_RawFingers(bool on)
 {
     static int was = -1;

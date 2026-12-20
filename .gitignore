@@ -17,3 +17,4 @@ daten.neu/
 *.o
 *.sav
 __pycache__/
+/port/build-mac/

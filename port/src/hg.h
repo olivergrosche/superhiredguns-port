@@ -112,10 +112,10 @@ typedef struct {
     float x, y, z, yaw, hp, hit, fx, fy, fz, t, dur, bite, lx, ly;                  /* what is shown glides from f to the cell */
 } Monster;
 typedef struct { bool on; int x, y, z, dir, period, count, dens, mode, avoid; float fx, fy, fz, t, px, py, pz; bool loose; float ox, oy, oz, dx, dy, dz; } Ball;      /* fire of the monsters, flies from cell to cell */
-typedef struct { float x, y, z, vx, vy, vz, life, max, size, grow, grav; uint8_t rgb[3]; uint8_t type, ramp; } Part;
+typedef struct { float x, y, z, vx, vy, vz, life, max, size, grow, grav; uint8_t rgb[3]; uint8_t type, ramp, born; } Part;      /* born: new since the last look of sync.c; lies where there was a gap, so saved games stay valid */
 /* particle types: 0 glowing square, 1 lit square, 2 smoke disc, 3 firefly */
 typedef struct { float x, y, z, r, g, b, rad, life, max; } Light;
-typedef struct { bool on, rest; float x, y, z, vx, vy, vz, turn, spin; int kind; } Shell;             /* empty case */
+typedef struct { bool on, rest, born; float x, y, z, vx, vy, vz, turn, spin; int kind; } Shell;             /* empty case */
 typedef struct { bool on; int kind, col; float x, y, z, vx, vy, vz, fuse; } Grenade;      /* kind 0 thrown, 1 launched, 2 rocket, 3 energy */
 typedef struct { float x, y, z, life; int col, pic; } Hit;
 typedef struct { int cell; bool on; float open; int st; float wait, delay; bool locked, remote, moving; int key; } Door;
@@ -159,6 +159,7 @@ typedef struct { float mx, my, lookx, looky; bool fire, use, jump, run, reload, 
 bool world_load(World *w, int map);
 void world_step(World *w, const Input in[4], const bool human[4], float dt);
 void world_bake(World *w);
+void world_visuals(World *w, float dt);         /* what only the eye and the ear notice: particles, cases, the endless sound of the place */
 static inline int idx3(int x, int y, int z) { return z * AREA + y * MW + x; }
 static inline bool in3(int x, int y, int z) { return x >= 0 && y >= 0 && z >= 0 && x < MW && y < MW && z < MH; }
 float stair_s(int dir, float fx, float fy);     /* 0..1 along the climbing direction (0 N, 1 E, 2 S, 3 W) */
@@ -272,6 +273,7 @@ enum { SP_NONE, SP_NORMAL, SP_WIDE };                       /* random pitch: non
 enum { SONGS = 11 };
 bool snd_init(void (*lockfn)(bool));
 void snd_sfx(int bank, int num, int ch, int vol, int per, int spread);
+extern void (*g_sndtap)(int bank, int num, int ch, int vol, int per, int spread);          /* hears every sound too: for the guests of a network game */
 void snd_stop(int ch);
 extern int snd_count[3][32], snd_cut[96][96];
 void snd_ambience(int atmos, int water);

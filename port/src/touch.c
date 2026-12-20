@@ -16,7 +16,7 @@ static Place s_place[OWN];
 static Finger s_f[10];
 typedef struct { bool on; float x, y, w, h; const char *t; } Button;
 static Button s_b[TB_COUNT];
-static float s_w = 1280, s_h = 720, s_run;
+static float s_w = 1280, s_h = 720, s_run; float g_touchsize = 1;
 static uint32_t s_hit;                              /* buttons pressed or let go since the last frame */
 static int s_win, s_pick = -1;
 static bool s_tap;
@@ -31,8 +31,9 @@ enum { SMALL, MEDIUM, LARGE };
 static void put(int b, const char *t, int size, bool right, float off, float y)
 {
     static const float W[3] = { .172f, .192f, .236f }, H[3] = { .070f, .086f, .118f };
-    const float bw = W[size] * s_h, bh = H[size] * s_h;
-    const Place p = b < OWN && s_place[b].set ? s_place[b] : (Place){ true, right, .032f + off, y };
+    const float k = g_touchsize, bw = W[size] * s_h * k, bh = H[size] * s_h * k;
+    if (y >= .5f) y = .968f - (.968f - y) * k; else if (y > .27f) y = .275f + (y - .275f) * k;             /* larger ones grow from the lower edge upwards, the column at the left downwards */
+    const Place p = b < OWN && s_place[b].set ? s_place[b] : (Place){ true, right, .032f + off * k, y };
     const float m = fminf(p.off * s_h, s_w - bw);
     s_b[b] = (Button){ true, p.right ? s_w - m - bw : m, fminf(p.y * s_h, s_h - bh), bw, bh, t };
 }
@@ -121,7 +122,7 @@ void touch_event(long long id, int what, float x, float y)
         return;
     }
     if (s_win == ARRANGE) { if (what == 2) { if (f->role == BUTTON && at(x, y) == f->b) { if (f->b == TB_DONE) s_done = true; if (f->b == TB_RESET) touch_default(); } f->role = FREE; } return; }
-    if (hypotf(x - f->x0, y - f->y0) > .03f * s_h) f->moved = true;           /* a thumb rolls a little when it taps */
+    if (hypotf(x - f->x0, y - f->y0) > .03f * s_h * g_touchsize) f->moved = true;           /* a thumb rolls a little when it taps */
     if (what != 2) return;
     if (f->role == BUTTON && f->b == TB_PAUSE && at(x, y) == TB_PAUSE) s_hit |= 1u << TB_PAUSE;           /* on letting go: the menu must not get the rest of this tap */
     if ((f->role == WALK || f->role == LOOK) && !f->moved && f->t * 1000 < TAPMS) {
