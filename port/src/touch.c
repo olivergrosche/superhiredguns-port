@@ -1,5 +1,6 @@
 /* Playing with the fingers, for tablets and phones without a controller. No sticks on the screen: a finger that goes down on the left walks, one on the right looks around,
- * a short tap anywhere shoots, a finger that stays on its spot keeps firing and can aim at the same time. Shots go to the crosshair, exactly as with mouse and controller
+ * a short calm tap on the right shoots, a finger that stays on its spot there keeps firing and can aim at the same time; the left half never shoots (too many shots went off by mistake).
+ * Shots go to the crosshair, exactly as with mouse and controller
  * (a first version shot at the spot that was touched: nobody could tell where the rounds went). Everything else has a button at the edge.
  * This file only knows fingers and buttons; main.c turns the result into the same input a controller gives. */
 #include "hg.h"
@@ -10,7 +11,7 @@
 
 enum { FREE, WALK, LOOK, FIRE, BUTTON, DRAG, DONE, MOVE };
 typedef struct { bool set, right; float off, y; } Place;                /* distance from the nearer side and from the top, in heights of the screen: fits every screen */
-typedef struct { long long id; int role, b; float x0, y0, x, y, px, py, t; bool moved; Place was; } Finger;
+typedef struct { long long id; int role, b; float x0, y0, x, y, px, py, t, far; bool moved, left; Place was; } Finger;
 enum { OWN = TB_LOAD + 1, ARRANGE = -2 };                                /* buttons that can be moved; "window" of the page that does it */
 static Place s_place[OWN];
 static Finger s_f[10];
@@ -21,8 +22,8 @@ static uint32_t s_hit;                              /* buttons pressed or let go
 static int s_win, s_pick = -1;
 static bool s_tap;
 static float s_pinch;
-static RectF s_other[4];
-enum { TAPMS = 190 };                               /* shorter than this is a tap */
+static RectF s_other[4], s_own;                     /* s_own: the view of the figure played, only when it is one of four equal ones */
+enum { TAPMS = 150, HOLDMS = 300 };                 /* shorter than TAPMS and calm: a tap; still for HOLDMS on the right: keeps firing. In between nothing, a finger may rest */
 
 void touch_reset(void) { memset(s_f, 0, sizeof s_f); s_hit = 0; s_tap = false; s_pick = -1; s_pinch = 0; }
 /* Three sizes. Held in both hands the thumbs rest at the sides in the lower half: what a fight needs lies there and is large; orders are above the walking thumb;
@@ -46,6 +47,7 @@ static void mission(bool crate)
     put(TB_USE, crate && s_win != ARRANGE ? "SCHIEBEN" : "AKTION", LARGE, false, 0, .850f); if (crate) put(TB_PULL, "ZIEHEN", LARGE, false, .252f, .850f);       /* at the left one */
 }
 static void change(int win) { if (win != s_win) { for (int i = 0; i < 10; i++) if (s_f[i].role != FREE) s_f[i].role = DONE; s_win = win; } }        /* a finger that opened a window does nothing in it */
+void touch_own(const RectF *r) { if (r) s_own = *r; else memset(&s_own, 0, sizeof s_own); }
 void touch_layout(float w, float h, int win, bool crate, bool food, const RectF *others)
 {
     s_w = w; s_h = h;
@@ -110,7 +112,8 @@ void touch_event(long long id, int what, float x, float y)
         }
         bool walks = false;
         for (int i = 0; i < 10; i++) walks |= s_f[i].role == WALK;
-        *f = (Finger){ .id = id, .role = b >= 0 ? BUTTON : s_win != WIN_VIEW ? DRAG : x < s_w * .42f && !walks ? WALK : LOOK, .b = b, .x0 = x, .y0 = y, .x = x, .y = y, .px = x, .py = y };
+        const bool own = s_own.w > 0 && x >= s_own.x && x < s_own.x + s_own.w && y >= s_own.y && y < s_own.y + s_own.h;     /* four views: its own may lie on the left, the right then holds only the others */
+        *f = (Finger){ .id = id, .role = b >= 0 ? BUTTON : s_win != WIN_VIEW ? DRAG : x < s_w * .42f && !walks ? WALK : LOOK, .b = b, .x0 = x, .y0 = y, .x = x, .y = y, .px = x, .py = y, .left = x < s_w * .5f && !own };
         if (b >= 0 && b != TB_PAUSE) s_hit |= 1u << b;
         return;
     }
@@ -122,13 +125,14 @@ void touch_event(long long id, int what, float x, float y)
         return;
     }
     if (s_win == ARRANGE) { if (what == 2) { if (f->role == BUTTON && at(x, y) == f->b) { if (f->b == TB_DONE) s_done = true; if (f->b == TB_RESET) touch_default(); } f->role = FREE; } return; }
-    if (hypotf(x - f->x0, y - f->y0) > .03f * s_h * g_touchsize) f->moved = true;           /* a thumb rolls a little when it taps */
+    f->far = fmaxf(f->far, hypotf(x - f->x0, y - f->y0));
+    if (f->far > .03f * s_h * g_touchsize) f->moved = true;                                    /* a thumb rolls a little when it taps */
     if (what != 2) return;
     if (f->role == BUTTON && f->b == TB_PAUSE && at(x, y) == TB_PAUSE) s_hit |= 1u << TB_PAUSE;           /* on letting go: the menu must not get the rest of this tap */
     if ((f->role == WALK || f->role == LOOK) && !f->moved && f->t * 1000 < TAPMS) {
         int who = -1;
         for (int i = 0; i < 4; i++) if (s_other[i].w > 0 && x >= s_other[i].x && x < s_other[i].x + s_other[i].w && y >= s_other[i].y && y < s_other[i].y + s_other[i].h) who = i;
-        if (who >= 0) s_pick = who; else s_tap = true;
+        if (who >= 0) s_pick = who; else if (!f->left && f->far < .02f * s_h * g_touchsize) s_tap = true;
     }
     f->role = FREE;
 }
@@ -154,7 +158,7 @@ void touch_frame(Touch *o, float dt)
             o->mx = vx * g; o->my = -vy * g; o->run = n > 1.5f;
             break; }
         case LOOK:
-            if (!f->moved && f->t * 1000 >= TAPMS) f->role = FIRE;
+            if (!f->moved && !f->left && f->t * 1000 >= HOLDMS) f->role = FIRE;
             /* fall through */
         case FIRE:                                  /* goes on firing while the finger turns the view */
             o->fire |= f->role == FIRE;

@@ -149,21 +149,24 @@ static void equip(Char *c)                                          /* bag -> ha
     c->swapt = .24f; c->reload = 0; weigh(c);
 }
 static void unequip(Char *c) { if (c->hand.id && put(c, c->hand)) { memset(&c->hand, 0, sizeof c->hand); c->swapdir = -1; c->swapt = .24f; c->reload = 0; } }
-static void nextgun(Char *c, int dir)                               /* quick change without opening the bag */
+/* Quick change without opening the bag: the guns go round in the order of the bag; the grenades come after the last one, that is before the round begins again with the gun of the lowest number.
+ * So nobody has one in the hand by accident in the middle of a fight. */
+static void nextgun(Char *c, int dir)
 {
-    int n = count(c);
+    const int n = count(c); int to = -1, bomb = -1, first = item_isgun(c->hand.id) ? c->hand.id : 255;
     for (int k = 0; k < n; k++) {
-        int i = dir > 0 ? k : n - 1 - k;
-        if (!item_isgun(c->bag[i].id)) continue;
-        Slot s = c->bag[i], h = c->hand;
-        take(c, i);
-        if (h.id) {                                                 /* behind the last or before the first, so that every gun gets its turn */
-            if (dir > 0) c->bag[count(c)] = h;
-            else { memmove(&c->bag[1], &c->bag[0], (BAG - 1) * sizeof(Slot)); c->bag[0] = h; }
-        }
-        c->hand = s; c->reload = 0; c->cool = .15f; weigh(c);
-        return;
+        const int i = dir > 0 ? k : n - 1 - k, id = c->bag[i].id;
+        if (item_isgun(id)) { if (to < 0) to = i; if (id < first) first = id; } else if (kind(id) == K_GRENADE && bomb < 0) bomb = i;
     }
+    if (bomb >= 0 && kind(c->hand.id) != K_GRENADE && (to < 0 || (item_isgun(c->hand.id) && (dir > 0 ? c->bag[to].id : c->hand.id) == first))) to = bomb;
+    if (to < 0) return;
+    Slot s = c->bag[to], h = c->hand;
+    take(c, to);
+    if (h.id) {                                                     /* behind the last or before the first, so that every gun gets its turn */
+        if (dir > 0) c->bag[count(c)] = h;
+        else { memmove(&c->bag[1], &c->bag[0], (BAG - 1) * sizeof(Slot)); c->bag[0] = h; }
+    }
+    c->hand = s; c->reload = 0; c->cool = .15f; weigh(c);
 }
 
 int item_reserve(const Char *c)
@@ -345,7 +348,8 @@ static void trigger(World *w, int who, bool pull, bool hold)
     if (c->burst > 0) c->burst--;
     int pellets = c->hand.id == 17 ? 7 : 1;                         /* the double-barrelled gun scatters */
     if (casekind(c->hand.id) >= 0 && !keepscases(c->hand.id)) eject(w, who, casekind(c->hand.id), false);
-    for (int i = 0; i < pellets; i++) shoot(w, who, pellets > 1 ? .075f : spread, t[285] * 512.f / pellets, c->firecol, t[264] == 1 && i == 0 && w16(t + 270) != 24 && t[267] != 8 && t[267] != 9);
+    const bool real = t[264] == 1 && w16(t + 270) != 24 && t[267] != 8 && t[267] != 9;       /* rounds, not energy */
+    for (int i = 0; i < pellets; i++) shoot(w, who, pellets > 1 ? .075f : spread, t[285] * 512.f / pellets, c->firecol, real ? (i == 0 ? 1 : 2) : 0);
     c->cool = autom ? .08f : c->burst > 0 ? .07f : t[285] >= 100 ? .42f : .2f;       /* 12.5 rounds per second like the original's flash */
 }
 

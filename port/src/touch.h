@@ -13,6 +13,7 @@ typedef struct {
     float wx, wy;                                   /* direction in the order wheel */
 } Touch;
 void touch_reset(void);
+void touch_own(const RectF *r);                 /* the view of the figure played when there are four equal ones, else NULL: a tap there shoots even on the left */
 void touch_layout(float w, float h, int win, bool crate, bool food, const RectF *others);      /* others: views of the figures that are not played, w = 0 for none */
 void touch_event(long long id, int what, float x, float y);                                    /* 0 down, 1 moved, 2 up; in pixels of the window */
 void touch_frame(Touch *o, float dt);

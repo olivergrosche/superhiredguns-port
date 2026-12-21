@@ -411,11 +411,17 @@ int SDL_ShowSimpleMessageBox(Uint32 f, const char *t, const char *m, SDL_Window 
 }
 
 /* ---------------------------------------------------------------- start */
-static bool asset(const char *n, const char *to)                  /* copies a file of the app into its folder, unless it is there already with the same size */
+static bool asset(const char *n, const char *to)                  /* copies a file of the app into its folder, unless it is there already, byte for byte (a mended picture keeps its size) */
 {
-    AAsset *a = AAssetManager_open(A->activity->assetManager, n, AASSET_MODE_STREAMING); struct stat st; static char b[65536]; int k; bool ok;
+    AAsset *a = AAssetManager_open(A->activity->assetManager, n, AASSET_MODE_STREAMING); struct stat st; static char b[65536], c[65536]; int k; bool ok;
     if (!a) return false;
-    if (stat(to, &st) == 0 && st.st_size == AAsset_getLength64(a)) { AAsset_close(a); return true; }
+    if (stat(to, &st) == 0 && st.st_size == AAsset_getLength64(a)) {
+        FILE *g = fopen(to, "rb"); bool same = g != NULL;
+        while (same && (k = AAsset_read(a, b, sizeof b)) > 0) same = fread(c, 1, (size_t)k, g) == (size_t)k && !memcmp(b, c, (size_t)k);
+        if (g) fclose(g);
+        if (same) { AAsset_close(a); return true; }
+        AAsset_seek64(a, 0, SEEK_SET);
+    }
     FILE *f = fopen(to, "wb"); ok = f != NULL;
     while (ok && (k = AAsset_read(a, b, sizeof b)) > 0) ok = fwrite(b, 1, k, f) == (size_t)k;
     if (f) ok = !fclose(f) && ok;

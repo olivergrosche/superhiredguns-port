@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { PROTO = 2, MAXMSG = 1 << 20, MAXQUEUE = 4 << 20 };
+enum { PROTO = 3, MAXMSG = 1 << 20, MAXQUEUE = 4 << 20 };
 typedef struct { Sock s; Link *l; bool on, ready, connecting, told;      /* l: across the internet, see wan.c, instead of s */
     double since; uint8_t *in, *out; size_t nin, nout, cin, cout, used; } Peer;
 static Peer s_p[GUESTS];                        /* host: the guests; guest: [0] is the host */

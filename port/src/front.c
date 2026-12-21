@@ -303,6 +303,7 @@ int front_expected(void) { return s_anybody || g_players < 2 ? 4 : g_players; }
 static void letworld(void) { if (net_worldly() && !net_worldfail()) net_world(false); else { s_anybody = s_scr == F_WHO; net_world(true); } s_t = 0; }               /* the same for the internet, with a code */
 static void letin(void) { if (net_mode() == NET_HOST) net_close(); else net_open(); s_t = 0; }          /* on the pages where players meet: lets those from other machines in, or not */
 int front_turn(void) { return s_scr == F_TEAM && g_players > 1 && s_n < 4 ? (g_own[s_n] ? g_own[s_n] : 1) : 0; }
+int front_lastowner(void) { return s_scr == F_TEAM && g_players > 1 && s_n == 4 ? (g_own[3] ? g_own[3] : 1) : 0; }
 static int gone(int c) { return g_game.carry && g_game.m[c].dead; }
 static int has(int p) { int n = 0; for (int c = 0; c < 4; c++) n += g_own[c] == p && !gone(c); return n; }
 static void hint(const char *t) { snprintf(s_msg, sizeof s_msg, "%s", tr(t)); s_note = 2.5f; }
@@ -342,6 +343,7 @@ void front_open(int screen)
     if (screen == F_BRIEF && g_players > 1) for (int p = 1; p < 5; p++) if (g_here[p] && !has(p) && p <= g_players) { front_open(F_WHO); s_from = F_BRIEF; return; }       /* somebody lost his or her last one */
 }
 int front_map(void) { return g_game.dest; }
+int front_cursor(void) { return s_cur; }                        /* tests */
 int front_goal(void) { return g_game.kind == G_TEST ? 0 : g_game.dest < 1 || (size_t)g_game.dest * 542 > s_loc.n || rec(g_game.dest)[8] == 1 ? 1 : 2; }
 int front_song(void)
 {
@@ -638,7 +640,13 @@ int front_step(World *w, const Nav *n, float dt)
         if (n->dx) s_cur = (s_cur + n->dx + 120) % 12;
         { float d = s_cur - s_roll; d -= 12 * roundf(d / 12); s_roll += d * (1 - expf(-dt * 11)); if (s_roll < 0) s_roll += 12; else if (s_roll >= 12) s_roll -= 12; }      /* the short way round */
         if (n->y && g_players == 1) { static const int STD[4] = { 1, 2, 6, 7 }; memcpy(g_game.team, STD, sizeof STD); s_n = 4; break; }
-        if (n->back || n->x) { if (s_n) s_n--; else if (n->back) front_open(F_PLAYERS); break; }
+        if (n->back || n->x) {                   /* x: whoever's turn it is, back: player 1. Everybody takes back only what is his or her own; player 1 also that of others, but has to press twice */
+            static int sure; const int whose = s_n && g_own[s_n - 1] ? g_own[s_n - 1] : 1, turn = s_n < 4 ? (g_own[s_n] ? g_own[s_n] : 1) : whose; char t[60];      /* team full: the last choice is the turn of its owner */
+            if (!s_n) { if (n->back) front_open(F_PLAYERS); break; }
+            if (whose == (n->back ? 1 : turn) || (n->back && sure == s_n && s_note > 0)) { s_n--; sure = 0; break; }
+            snprintf(t, sizeof t, tr(n->back ? "Die Figur gehört Spieler %d, noch einmal: weg damit" : "Die Figur gehört Spieler %d"), whose); hint(t); sure = n->back ? s_n : 0;
+            break;
+        }
         if (n->ok && s_n < 4) {
             bool have = false;
             for (int i = 0; i < s_n; i++) have |= g_game.team[i] == s_cur;
@@ -697,7 +705,7 @@ int front_step(World *w, const Nav *n, float dt)
         break; }
     case F_KEYS: if (n->back || n->start || n->ok) { s_scr = F_OPTIONS; s_t = 2; s_sel = OPT_KEYS; } break;
     case F_OPTIONS: {
-        static const int MAX[OPT_COUNT] = { 3, 5, 2, 2, 1, 1, 100, 100, 1, 1, 2, 1, 1, 0 };
+        static const int MAX[OPT_COUNT] = { 3, 5, 2, 2, 1, 1, 100, 100, 1, 1, 2, 1, 1, 2, 2, 0 };
         k = menu(n, opts() + 1); if (k >= 0 && k == opts()) k = OPT_COUNT;
         if (n->back || n->start || k == OPT_COUNT) { s_scr = s_from; s_t = 2; s_sel = s_from == F_TITLE ? 3 + (s_goslot >= 0) : g_game.kind == G_TEST ? 2 : 4; break; }
         if ((k < 0 && !n->dx) || s_sel >= opts()) break;
@@ -930,9 +938,9 @@ static void slots(void)
 }
 static void options(void)
 {
-    static const char *const N[OPT_COUNT + 1] = { "Ansicht", "Pixelgröße", "Fadenkreuz", "Fadenkreuzfarbe", "Effekte", "Sprache", "Lautstärke Effekte", "Lautstärke Musik", "Klangbild", "Stereo", "Monster", "Eigenbeschuss", "Automatisch nachladen", "Tasten für die Finger", "Zurück" },
+    static const char *const N[OPT_COUNT + 1] = { "Ansicht", "Pixelgröße", "Fadenkreuz", "Fadenkreuzfarbe", "Effekte", "Sprache", "Lautstärke Effekte", "Lautstärke Musik", "Klangbild", "Stereo", "Monster", "Eigenbeschuss", "Automatisch nachladen", "Schaden bei Stürzen", "Wasserschaden an der Ausrüstung", "Tasten für die Finger", "Zurück" },
         *const V[OPT_COUNT][4] = { { "Vier gleich große", "Eine groß, drei klein", "Vollbild, drei klein", "Vollbild, nur eine" }, { 0 }, { "Punkt", "Kleines Kreuz", "Größeres Kreuz" }, { "Weiß", "Grün", "Rot" }, { "aus", "an" }, { "English", "Deutsch" }, { 0 }, { 0 }, { "Amiga 500, warm", "Amiga 1200, hell" },
-            { "Wie am Amiga", "Weich, für Kopfhörer" }, { "Wie im Original", "Leicht, ein Viertel Schaden", "Friedlich" }, { "aus", "an, wie im Original" }, { "aus, wie im Original", "an" }, { "anordnen ..." } };
+            { "Wie am Amiga", "Weich, für Kopfhörer" }, { "Wie im Original", "Leicht, ein Viertel Schaden", "Friedlich" }, { "aus", "an, wie im Original" }, { "aus, wie im Original", "an" }, { "Wie im Original", "Halb so viel", "Keiner" }, { "Wie im Original", "Halb so viel", "Keiner" }, { "anordnen ..." } };
     const int rows = opts() + 1, pitch = lim((s_h - FOOT - 46) / rows, 18, 30), x = s_w / 2 - 290, y0 = lim((s_h - FOOT - 46 - rows * pitch) / 2, 0, 999);       /* as airy as the window allows */
     char t[80];
     mid(&s_mid, "Optionen", s_w / 2, y0, CHROME, 256);

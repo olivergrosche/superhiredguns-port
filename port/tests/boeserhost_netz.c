@@ -1,6 +1,7 @@
 /* for boeserhost.c: frames and worlds of a malicious host, and a network that only hands on what the test has put in */
 #include "sync.c"
 /* builds a frame the way a malicious host could: everything relative to an all-zero base */
+uint32_t h_rnd(uint32_t n);
 size_t h_frame(const World *w, int you, const Part *p, int np, const Shell *s, int ns, uint8_t **out)
 {
     const size_t n = words(); uint32_t *d = malloc(n * 4); uint8_t *raw = malloc(n * 6 + 200000), *o = raw; lay(w, d);
@@ -9,6 +10,10 @@ size_t h_frame(const World *w, int you, const Part *p, int np, const Shell *s, i
     o = put(o, who, 4); o = put(o, &y, 1); o = put(o, l, 4); o = put(o, &r, 1); o = put(o, m, 16);
     o = num(o, 0); o = num(o, (uint32_t)n); o = put(o, d, n * 4); o = num(o, 0); o = num(o, 0);
     o = num(o, 0); o = num(o, (uint32_t)np); o = put(o, p, np * sizeof *p); o = num(o, (uint32_t)ns); o = put(o, s, ns * sizeof *s);
+    const uint32_t nd = h_rnd(33); o = num(o, nd);                          /* bullet holes and soot (at most 32, more ends the connection): nonsense, or nearly right */
+    for (uint32_t i = 0; i < nd; i++) { Decal q; for (size_t k = 0; k < sizeof q / 4; k++) ((uint32_t *)&q)[k] = h_rnd(1 << 30) * 4 + h_rnd(4);
+        if (h_rnd(2)) q = (Decal){ h_rnd(2400) / 100.f, h_rnd(2400) / 100.f, h_rnd(2100) / 100.f, (float)h_rnd(3) - 1, (float)h_rnd(3) - 1, (float)h_rnd(3) - 1, h_rnd(140) / 100.f, h_rnd(110) / 100.f, (int)h_rnd(5) - 1, (int)h_rnd(3) };
+        o = put(o, &q, sizeof q); }
     uLongf z = compressBound((uLong)(o - raw)); uint8_t *zip = malloc(z + 4); const uint32_t size = (uint32_t)(o - raw); memcpy(zip, &size, 4);
     if (compress2(zip + 4, &z, raw, size, 6) != Z_OK) abort();
     free(d); free(raw); *out = zip; return z + 4;

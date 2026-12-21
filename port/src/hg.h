@@ -113,6 +113,10 @@ typedef struct {
 } Monster;
 typedef struct { bool on; int x, y, z, dir, period, count, dens, mode, avoid; float fx, fy, fz, t, px, py, pz; bool loose; float ox, oy, oz, dx, dy, dz; } Ball;      /* fire of the monsters, flies from cell to cell */
 typedef struct { float x, y, z, vx, vy, vz, life, max, size, grow, grav; uint8_t rgb[3]; uint8_t type, ramp, born; } Part;      /* born: new since the last look of sync.c; lies where there was a gap, so saved games stay valid */
+typedef struct { float x, y, z, nx, ny, nz, size, seed; int kind, born; } Decal;      /* bullet hole (0), soot (1), burn (2): only for the eye, not saved, sent once (born); size 0 = empty; not in the original */
+enum { MAXDECAL = 256 };
+extern Decal g_decal[MAXDECAL]; extern int g_ndecal;                               /* a ring: g_ndecal is the place of the next one */
+void decal_add(const Decal *d);
 /* particle types: 0 glowing square, 1 lit square, 2 smoke disc, 3 firefly */
 typedef struct { float x, y, z, r, g, b, rad, life, max; } Light;
 typedef struct { bool on, rest, born; float x, y, z, vx, vy, vz, turn, spin; int kind; } Shell;             /* empty case */
@@ -178,7 +182,8 @@ Part *padd(World *w, int type, float x, float y, float z, float vx, float vy, fl
 void light(World *w, float x, float y, float z, float r, float g, float b, float rad, float life);
 int  facing(float yaw, float view);              /* which of the four pictures of a figure somebody sees who looks in this direction */
 int  mon_pic(const World *w, const Monster *m, float view);
-void shoot(World *w, int who, float spread, float damage, int col, bool casing);
+void shoot(World *w, int who, float spread, float damage, int col, int round);      /* round: 0 energy, 1 a real round, 2 the further pellets of one shot (silent) */
+void decal_soot(const World *w, float x, float y, float z, float r);
 float waterz(const World *w, float x, float y, float z);      /* water surface above this point, -1 = dry */
 void eject(World *w, int who, int kind, bool drop);
 void blast(World *w, int x, int y, int z, int owner);                        /* $1c826: what a grenade does, cell by cell */
@@ -257,6 +262,7 @@ bool items_rearm(Char *c);                                  /* takes a loaded gu
 int  item_reserve(const Char *c);                           /* rounds in the bag that fit the gun in hand */
 bool item_isgun(int id);
 extern float g_mark[4];                               /* how long the white star around the life bar still shows a hit, in turns of .08 s ($90 of the original) */
+extern int g_softfall, g_softwet;                       /* what a fall costs and what water does to the things one carries: 0 as in the original, 1 half, 2 nothing; switches in the options */
 extern bool g_autoload;                               /* pulling the trigger of an empty gun loads it; off = it only clicks, as in the original */
 extern bool g_friendly;                               /* shots of the players hurt their own people, as in the original; a switch in the options */
 bool item_eatable(int id);                               /* food, repair kits, antidote */

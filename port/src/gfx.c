@@ -29,7 +29,7 @@ enum { NEARZ = 0, T_MAP = 0, T_SKY, T_ANIM, T_LIGHT, T_TEX, T_PANO, T_ATLAS, T_A
 static GLuint s_tex[12], s_fbo[6], s_ftex[6], s_depth, s_vao0, s_vao[4], s_vbo[4];
 static int s_fw, s_fh;
 typedef struct { GLuint id; } Prog;
-static Prog P_world, P_sprite, P_part, P_water, P_field, P_bright, P_blur, P_final, P_ui, P_flash, P_gun, P_star;
+static Prog P_world, P_sprite, P_part, P_water, P_field, P_bright, P_blur, P_final, P_ui, P_flash, P_gun, P_star, P_mark;
 enum { PICTURES = 16 };
 static GLuint s_ptex[3][PICTURES];                                 /* each picture in three places in turn: writing over one the card is still reading would wait for it (a third of the time on a Mac) */
 
@@ -71,7 +71,7 @@ bool gfx_init(void *(*gp)(const char *))
         !prog(&P_part, C, SH_part_vert, "precision highp float;\n", SH_part_frag, "part") || !prog(&P_water, C, SH_water_vert, C, SH_water_frag, "water") ||
         !prog(&P_field, C, SH_water_vert, C, SH_field_frag, "field") || !prog(&P_bright, "", SH_full_vert, "", SH_bright_frag, "bright") ||
         !prog(&P_blur, "", SH_full_vert, "", SH_blur_frag, "blur") || !prog(&P_final, "", SH_full_vert, "", SH_final_frag, "final") ||
-        !prog(&P_ui, "", SH_ui_vert, "", SH_ui_frag, "ui") || !prog(&P_flash, "", SH_flash_vert, "", SH_flash_frag, "flash") || !prog(&P_gun, "", SH_flash_vert, C, SH_gun_frag, "gun") || !prog(&P_star, "", SH_flash_vert, "", SH_star_frag, "star")) return false;
+        !prog(&P_ui, "", SH_ui_vert, "", SH_ui_frag, "ui") || !prog(&P_flash, "", SH_flash_vert, "", SH_flash_frag, "flash") || !prog(&P_gun, "", SH_flash_vert, C, SH_gun_frag, "gun") || !prog(&P_star, "", SH_flash_vert, "", SH_star_frag, "star") || !prog(&P_mark, C, SH_mark_vert, C, SH_mark_frag, "mark")) return false;
     glGenTextures(3 * PICTURES, s_ptex[0]);
     glGenTextures(12, s_tex); glGenTextures(6, s_ftex); pGenFramebuffers(6, s_fbo); pGenRenderbuffers(1, &s_depth);
     pGenVertexArrays(1, &s_vao0); pGenVertexArrays(4, s_vao); pGenBuffers(4, s_vbo);
@@ -187,9 +187,14 @@ static void addspr(const World *w, int id, float x, float y, float z, float hcut
     const Sprite *s = &w->L.spr[id];
     if (!s->w || s_ni >= 4096) return;
     float k = id >= S_MON && id < S_FACE ? FIGS : 1;
-    float *o = s_inst + s_ni++ * 16, t[16] = { x, y, z, 0, s->ox * k, s->oz * k, s->cw * k, s->ch * hcut * k, s->x, s->y, s->x + s->w, s->y + s->h * hcut, 0, 0, 0, 1 };
-    if (add) memcpy(t + 12, add, 12);
-    memcpy(o, t, sizeof t);
+    /* The pictures are drawn in perspective: what stands nearer than the middle of the cell reaches below the line of the floor, up to four fifths of a small animal that bites. A flat upright picture would
+     * sink into the floor there. So this part is an instance of its own, which sprite.vert lets lie on the floor: it covers the floor and nothing else. */
+    const float h = s->h * hcut, low = s->oz < 0 ? fminf(roundf(-s->oz * 60), h) : 0, up = h - low, lit = fmaxf(.1f, fminf(.9f, up / 60 * k * .45f)), top = s->oz * k + low / 60 * k;
+    for (int part = up > 0 ? 0 : 1; part < (low > 0 ? 2 : 1) && s_ni < 4096; part++) {
+        float t[16] = { x, y, z, part ? -lit : 0, s->ox * k, part ? s->oz * k : top, s->cw * k, (part ? low : up) / 60 * k, s->x, part ? s->y + up : s->y, s->x + s->w, part ? s->y + h : s->y + up, 0, 0, 0, 1 };
+        if (add) memcpy(t + 12, add, 12);
+        memcpy(s_inst + s_ni++ * 16, t, sizeof t);
+    }
 }
 static void addglow(const World *w, int id, float x, float y, float z, float size, int col)      /* self-lit, centred */
 {
@@ -199,10 +204,10 @@ static void addglow(const World *w, int id, float x, float y, float z, float siz
     memcpy(s_inst + s_ni++ * 16, t, sizeof t);
 }
 /* Figures stand on the same spot as the egg they came out of or the remains they walk over. Both are flat pictures in one plane, which would show through each other in stripes:
- * the figure comes a finger's breadth towards the viewer. */
-static void nearer(const Char *eye, float x, float y, float *ox, float *oy)
+ * the figure comes a finger's breadth towards the viewer, every figure of the team (nr) a little more than the one before, for they may stand on one spot as well. */
+static void nearer(const Char *eye, float x, float y, int nr, float *ox, float *oy)
 {
-    const float dx = eye->x - x, dy = eye->y - y, d = hypotf(dx, dy), k = d > .1f ? .02f / d : 0;
+    const float dx = eye->x - x, dy = eye->y - y, d = hypotf(dx, dy), k = d > .1f ? (.02f + .012f * nr) / d : 0;
     *ox = x + dx * k; *oy = y + dy * k;
 }
 static void sprites(const World *w, int me, float view)
@@ -222,14 +227,14 @@ static void sprites(const World *w, int me, float view)
         const Monster *m = &w->mon[i];
         if (!m->on) continue;
         float a[3] = { m->hit * .9f, m->hit * .8f, m->hit * .8f };
-        nearer(&w->ch[me], m->x, m->y, &nx, &ny);
+        nearer(&w->ch[me], m->x, m->y, 0, &nx, &ny);
         addspr(w, mon_pic(w, m, view), nx, ny, m->z, 1, m->hit > 0 ? a : NULL);
     }
     for (int i = 0; i < MAXSENTRY; i++) {
         const Sentry *s = &w->sentry[i];
         if (!s->on) continue;
         float h = s->hit * .9f + s->kick * .5f, a[3] = { h, h * .85f, h * .7f };
-        nearer(&w->ch[me], s->x + .5f - sinf(s->yaw) * s->kick * .03f, s->y + .5f + cosf(s->yaw) * s->kick * .03f, &nx, &ny);
+        nearer(&w->ch[me], s->x + .5f - sinf(s->yaw) * s->kick * .03f, s->y + .5f + cosf(s->yaw) * s->kick * .03f, 0, &nx, &ny);
         addspr(w, S_SENTRY + facing(s->yaw, view), nx, ny, s->fz, 1, h > .02f ? a : NULL);
     }
     for (int i = 0; i < 16; i++) if (w->hit[i].life > 0) addglow(w, w->hit[i].pic, w->hit[i].x, w->hit[i].y, w->hit[i].z, .17f, w->hit[i].col);
@@ -239,7 +244,7 @@ static void sprites(const World *w, int me, float view)
         if (i != me && c->fireshow > 0 && c->fireanim) addglow(w, S_HIT + 8, c->x + sinf(c->yaw) * .34f, c->y - cosf(c->yaw) * .34f, c->z + .52f, .3f, c->firecol);
         if (c->dead) continue;
         if (c->shield) { float g = .16f + .07f * sinf(w->time * 7 + i); a[c->shield == 86 ? 0 : 2] += g * 1.6f; a[1] += g * .7f; }
-        nearer(&w->ch[me], c->x + c->pullx * (c->pullt > 0 ? c->pullt / SLIDET : 0), c->y + c->pully * (c->pullt > 0 ? c->pullt / SLIDET : 0), &nx, &ny);
+        nearer(&w->ch[me], c->x + c->pullx * (c->pullt > 0 ? c->pullt / SLIDET : 0), c->y + c->pully * (c->pullt > 0 ? c->pullt / SLIDET : 0), i, &nx, &ny);
         if (i != me) addspr(w, S_FIG + i * 4 + facing(c->yaw, view), nx, ny, c->z + fabsf(sinf(c->bob)) * .035f * c->bobamp, 1, c->recoil > .02f || c->shield ? a : NULL);
     }
 }
@@ -301,6 +306,24 @@ static void draw_inst(int vao, const float *d, int n, int fl)
     pBindVertexArray(s_vao0);
 }
 
+/* bullet holes and soot (not in the original): darken what lies under them, so they take the light and colour of the wall; the shader keeps them on solid ground */
+static void marks(const World *w, const Cam *c, const float *lp, const float *lc, const float *ld, int nl)
+{
+    static float d[MAXDECAL][8]; int n = 0;
+    if (!w->fx) return;
+    for (int i = 0; i < MAXDECAL; i++) {
+        const Decal *m = &g_decal[i];
+        if (m->size < .04f) continue;
+        if (hypotf(hypotf(m->x - c->eye[0], m->y - c->eye[1]), m->z - c->eye[2]) > 18) continue;
+        const float a[8] = { m->x, m->y, m->z, m->size, m->nx, m->ny, m->nz, m->kind + m->seed * .99f };
+        memcpy(d[n++], a, sizeof a);
+    }
+    if (!n) return;
+    common(P_mark.id, w, c, lp, lc, ld, nl);
+    glDepthMask(GL_FALSE); glEnable(GL_BLEND); glBlendFunc(GL_ZERO, GL_SRC_COLOR);
+    draw_inst(2, d[0], n, 8);
+    glDisable(GL_BLEND); glDepthMask(GL_TRUE);
+}
 static void view(World *w, int id, float aspect, int hpx)
 {
     Cam c;
@@ -329,6 +352,7 @@ static void view(World *w, int id, float aspect, int hpx)
     common(P_world.id, w, &c, lp[0], lc[0], ld[0], nl);
     pBindVertexArray(s_vao0); glDrawArrays(GL_TRIANGLES, 0, 3);
     glDepthFunc(GL_LEQUAL);
+    marks(w, &c, lp[0], lc[0], ld[0], nl);
     sprites(w, id, w->ch[id].yaw);
     common(P_sprite.id, w, &c, lp[0], lc[0], ld[0], nl);
     draw_inst(0, s_inst, s_ni, 16);

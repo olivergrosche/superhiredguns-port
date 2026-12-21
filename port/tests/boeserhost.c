@@ -80,7 +80,7 @@ int main(int ac, char **av)
     }
     frame_(&E, you, P, np, S, ns);
     for (int i = 0; i < 3; i++) turn();
-    if (!strcmp(t, "monmode")) { const int set[OPT_COUNT] = { s_mode, 1, s_cross, s_crosscol, 1, g_lang, 1, 1, 0, 0, W.monmode, 0, 0 }; memcpy(g_opt, set, sizeof set); if (W.monmode == (int)v) { printf("monmode uebernommen\n"); return 1; }
+    if (!strcmp(t, "monmode")) { const int set[OPT_COUNT] = { s_mode, 1, s_cross, s_crosscol, 1, g_lang, 1, 1, 0, 0, W.monmode, 0, 0, 0, 0 }; memcpy(g_opt, set, sizeof set); if (W.monmode == (int)v) { printf("monmode uebernommen\n"); return 1; }
         uint8_t m[MIRROR]; const int keep = front_screen(); front_open(F_PAUSE); front_open(F_OPTIONS); const size_t n = front_state(m, 2); front_open(keep); h_queue(M_FRONT, m, n); guest_listen(); if (s_mirrored) { printf("Optionen gespiegelt\n"); return 1; } front_draw(&W, 1600, 900, false); }
     if (!strcmp(t, "follow")) { h_queue(M_START, &st, sizeof st); turn(); turn(); h_mode = NET_OFF; world_load(&W, 1); front_open(F_NONE); turn(); turn(); }          /* the next mission, then one of one's own */
     if (!strcmp(t, "karte")) { st.map = 48; h_queue(M_START, &st, sizeof st); turn(); if (front_screen() == F_NONE && !guest()) { printf("Einsatz laeuft allein weiter\n"); return 1; } }

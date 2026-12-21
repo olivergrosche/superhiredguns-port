@@ -364,6 +364,11 @@ static bool ontrail(World *w, int i, float *wx, float *wy, float dt)
     if (c->trail >= goal) return true;
     float *t = tr[c->trail], dx = t[0] - c->x, dy = t[1] - c->y, d = hypotf(dx, dy) + 1e-5f, v = clampf((goal - c->trail) * .5f, 1.2f, 4.2f);
     if (d > 1.3f || fabsf(t[2] - c->z) > 1.4f) return false;
+    for (int k = 0; k < 4; k++) {                                   /* the one in front goes first: they walk the same way at the same pace and would end up on one spot */
+        const Char *o = &w->ch[k];
+        if (k == i || k == lead || o->dead || w->human[k] || o->order != O_FOLLOW || leader(w, k) != lead) continue;
+        if (hypotf(o->x - c->x, o->y - c->y) < .38f && fabsf(o->z - c->z) < .8f && (o->trail > c->trail || (o->trail == c->trail && k < i))) { c->stuck = 0; return true; }
+    }
     int own = nodeof(w, c);
     for (int k = c->trail; k < c->trail + 14 && k < nt; k++) { float *q = tr[k]; int i = idx3((int)q[0], (int)q[1], (int)(q[2] + .3f)); if (i != own && (mine_at(w, i) || sentry_in(w, (int)q[0], (int)q[1], (int)(q[2] + .3f)))) return false; }       /* the leader laid something down behind it */
     *wx = dx / d * v; *wy = dy / d * v;
@@ -374,12 +379,36 @@ static bool ontrail(World *w, int i, float *wx, float *wy, float dt)
     return true;
 }
 /* cut off by a lift or something the search does not know: after a while it is simply there again */
+static bool airy(const World *w, int i)                         /* can one breathe there, standing or swimming? */
+{
+    const uint32_t c = w->L.c[i], u = i + AREA < CELLS ? w->L.c[i + AREA] : C_FLOOR;
+    return !(c & C_WATER) || WATERT(c) < 3 || !(u & (C_WATER | C_FLOOR | C_BLOCK) || border(u));
+}
+static bool taken(const World *w, const Char *c, float x, float y, float z)              /* somebody else of the team stands there */
+{
+    for (int k = 0; k < 4; k++) { const Char *o = &w->ch[k]; if (o != c && !o->dead && hypotf(o->x - x, o->y - y) < .42f && fabsf(o->z - z) < .8f) return true; }
+    return false;
+}
 static void fetchup(World *w, Char *c, float dt)
 {
-    int h, *np; float (*tr)[3] = way(w, leader(w, (int)(c - w->ch)), &np); const int nt = *np;
-    if ((c->lost += dt) < 2.5f || !nt) return;
-    float *t = tr[c->trail < nt ? c->trail : nt - 1];
-    if (blocked(w, t[0], t[1], t[2] + .02f, &h) || mine_at(w, idx3((int)t[0], (int)t[1], (int)(t[2] + .3f)))) { c->trail++; c->lost = 2.2f; if (c->trail >= nt) c->trail = nt - 1; return; }
+    int h, *np; const int l = leader(w, (int)(c - w->ch)); float (*tr)[3] = way(w, l, &np); const int nt = *np;
+    if ((c->lost += dt) < 2.5f) return;
+    /* The first point of the leader's way from which one gets on to him, with air for those who breathe, and where nobody else stands: several are often cut off at the same time, by a block for instance. */
+    const bool breathes = item_breath(c) < 1 << 19 && c->aqua != 97; int to = -1;
+    spread(w, c, nodeof(w, &w->ch[l]), 0, 900);
+    for (int pass = 0; pass < 2 && to < 0 && nt > 0; pass++) for (int k = c->trail < nt ? c->trail : nt - 1; k < nt && to < 0; k++) {
+        const float *t = tr[k]; const int i = idx3((int)t[0], (int)t[1], (int)(t[2] + .3f));
+        if ((!pass && s_cost[i] == 0xFFFF) || (breathes && !airy(w, i)) || mine_at(w, i) || taken(w, c, t[0], t[1], t[2]) || blocked(w, t[0], t[1], t[2] + .02f, &h)) continue;
+        to = k;
+    }
+    float beside[3]; const Char *L = &w->ch[l]; const float *t = NULL;
+    if (to >= 0) { t = tr[to]; c->trail = to; }
+    else for (int k = 0; k < 16 && !t; k++) {                    /* a leader who has only just come here has no way behind him yet: beside him */
+        const float x = L->x + cosf(k * .785f) * (k < 8 ? .5f : .8f), y = L->y + sinf(k * .785f) * (k < 8 ? .5f : .8f), g = world_floor(w, x, y, L->z + .34f);
+        if (fabsf(g - L->z) > .3f || (breathes && !airy(w, idx3((int)x, (int)y, (int)(L->z + .3f)))) || taken(w, c, x, y, L->z) || blocked(w, x, y, L->z + .02f, &h) || mine_at(w, idx3((int)x, (int)y, (int)(L->z + .3f))) || !ray_free(w, L->x, L->y, L->z + .5f, x, y, L->z + .5f)) continue;
+        beside[0] = x; beside[1] = y; beside[2] = g; t = beside; c->trail = nt > 0 ? nt - 1 : 0;
+    }
+    if (!t) { c->lost = 2.2f; return; }                          /* no room yet: soon again */
     c->x = t[0]; c->y = t[1]; c->z = t[2] + .02f; c->vz = 0; c->lost = 0; c->lastcell = -1; c->goal = -1;
 }
 static int hunt(World *w, Char *c)                               /* the monster to go for */
@@ -400,6 +429,12 @@ void order_mark(World *w, int cell, float dt)                  /* a ring of spar
     int x, y, z; split(cell, &x, &y, &z);
     for (int k = 0; k < 2; k++) if (w->fx && frnd() < dt * 34) { float a = frnd() * 6.28f; Part *p = padd(w, 0, x + .5f + cosf(a) * .34f, y + .5f + sinf(a) * .34f, z + .03f, 0, 0, .25f + frnd() * .25f, .5f + frnd() * .3f, .014f, 8); p->grow = 0; }
 }
+static int air(World *w, const Char *c)                         /* the nearest place with air, -1 = none to be reached */
+{
+    int best = -1; spread(w, c, nodeof(w, c), 0, 900);
+    for (int k = 0; k < CELLS; k++) if (s_cost[k] != 0xFFFF && (best < 0 || s_cost[k] < s_cost[best]) && !border(w->L.c[k]) && airy(w, k)) best = k;
+    return best;
+}
 void companion(World *w, int i, float dt)
 {
     Char *c = &w->ch[i], *l = &w->ch[leader(w, i)];
@@ -410,10 +445,19 @@ void companion(World *w, int i, float dt)
     bool jump = false, moves = false;
     c->dive = false;
     int r = 0;
-    switch (c->order) {
+    /* Running out of air: under a ceiling it does not help to go straight up. So back to where there is some, whatever the order was, and then on with it. With two fifths used up there is enough for the same way back. */
+    const bool gasp = c->underwater && c->aqua != 97 && c->air > item_breath(c) * .4f; int where = -1;
+    if (gasp) {
+        where = c->goal >= 0 && c->replan > 0 && airy(w, c->goal) ? c->goal : air(w, c);
+        if (where >= 0) { r = go(w, c, where, 4, &wx, &wy, &jump, dt); if (r) jump = true; }
+    }
+    if (where < 0) switch (c->order) {
     case O_FOLLOW:
-        if (ontrail(w, i, &wx, &wy, dt)) { c->goal = -1; c->lost = 0; }
-        else {
+        if (ontrail(w, i, &wx, &wy, dt)) {
+            c->goal = -1;
+            if ((wx != 0 || wy != 0) && hypotf(c->vx, c->vy) < .25f) fetchup(w, c, dt);      /* walks on the way but gets nowhere (the way goes up a lift): in the end fetched like one who has lost it */
+            else c->lost = 0;                                    /* before, giving up and trying again set the clock back each time, for ever */
+        } else {
             r = go(w, c, c->goal >= 0 && c->replan > 0 ? c->goal : nodeof(w, l), 4, &wx, &wy, &jump, dt);
             if (r < 0) fetchup(w, c, dt); else c->lost = 0;
             if (r == 1 || (hypotf(c->x - l->x, c->y - l->y) < 2.4f && fabsf(c->z - l->z) < .6f && ray_free(w, c->x, c->y, c->z + .5f, l->x, l->y, l->z + .5f))) { nearesttrail(w, c); c->goal = -1; }
@@ -469,6 +513,26 @@ void companion(World *w, int i, float dt)
     { float v = hypotf(wx, wy);                                 /* never onto an armed mine */
       int own = idx3((int)floorf(c->x), (int)floorf(c->y), (int)floorf(c->z + .3f));
       for (float a = .06f; a < .3f && v > 0; a += .08f) { int x = (int)floorf(c->x + wx / v * a), y = (int)floorf(c->y + wy / v * a), z = (int)floorf(c->z + .3f); if (in3(x, y, z) && idx3(x, y, z) != own && mine_at(w, idx3(x, y, z))) { wx = wy = v = 0; } } }
+    if (hypotf(wx, wy) < .3f || hypotf(c->vx, c->vy) < .2f) {    /* standing, or stuck, too close to somebody: one step aside, to where there is room (straight away from him may be a wall) */
+        float px = 0, py = 0; bool close = false;
+        for (int k = 0; k < 4; k++) if (k != i && !w->ch[k].dead) {
+            const Char *o = &w->ch[k]; float dx = c->x - o->x, dy = c->y - o->y, d = hypotf(dx, dy); if (d > .34f || fabsf(c->z - o->z) > .8f || (!w->human[k] && k > i)) continue;
+            if (d < .02f) { dx = cosf(i * 2.1f); dy = sinf(i * 2.1f); d = 1; }
+            px += dx / d; py += dy / d; close = true;
+        }
+        const float pv = fmaxf(hypotf(px, py), 1e-3f), sv = fmaxf(hypotf(c->vx, c->vy), .5f); float best = -1, bx = 0, by = 0; int h;
+        const int own = idx3((int)floorf(c->x), (int)floorf(c->y), (int)floorf(c->z + .3f));
+        for (int a = 0; a < 16 && close; a++) {
+            const float ux = sinf(a * .39269908f), uy = -cosf(a * .39269908f), x = c->x + ux * .35f, y = c->y + uy * .35f;
+            const int cx = (int)floorf(x), cy = (int)floorf(y), cz = (int)floorf(c->z + .3f);
+            if (!in3(cx, cy, cz) || blocked(w, x, y, c->z + .02f, &h) || world_floor(w, x, y, c->z + .3f) < c->z - .4f || (idx3(cx, cy, cz) != own && mine_at(w, idx3(cx, cy, cz)))) continue;
+            float room = 9;
+            for (int k = 0; k < 4; k++) if (k != i && !w->ch[k].dead && fabsf(c->z - w->ch[k].z) < .8f) room = fminf(room, hypotf(x - w->ch[k].x, y - w->ch[k].y));
+            const float score = room + .25f * (ux * px + uy * py) / pv + .3f * (ux * c->vx + uy * c->vy) / sv;      /* keeps the way it has begun, else it trembles between two gaps */
+            if (score > best) { best = score; bx = ux; by = uy; }
+        }
+        if (best >= 0) { wx += bx; wy += by; }
+    }
     moves = wx != 0 || wy != 0;
     if (moves) { if (c->aimt <= 0) { c->yaw += remainderf(atan2f(wx, -wy) - c->yaw, 6.2831853f) * (1 - expf(-dt * 8)); if (!c->underwater) c->pitch *= expf(-dt * 3); } c->turnwait = 1.2f; c->aimyaw = c->yaw; }
     else if (c->aimt <= 0) {                                     /* idle: look around calmly, on guard mostly where it was told to look */

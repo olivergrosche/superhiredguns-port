@@ -9,7 +9,7 @@ typedef struct { bool dead; int physique, agility, experience, kills; Slot hand,
 typedef struct { int kind, team[4], place, dest, missions, fallen, carry; bool seen[48]; Member m[4]; } Game;     /* carry = the members bring what they had */
 typedef struct { int dx, dy; bool ok, back, x, y, start; float ax, ay; int pick; } Nav;          /* pick = 1 + figure a finger has tapped */
 typedef struct { int8_t dx; uint8_t ok, back, pick; } FarNav;                         /* what a player at another machine may do on a page of the host */
-enum { OPT_VIEW, OPT_PIXEL, OPT_CROSS, OPT_CROSSCOL, OPT_FX, OPT_LANG, OPT_VOLFX, OPT_VOLMU, OPT_CHIP, OPT_PAN, OPT_MON, OPT_FRIEND, OPT_LOAD, OPT_KEYS, OPT_COUNT };
+enum { OPT_VIEW, OPT_PIXEL, OPT_CROSS, OPT_CROSSCOL, OPT_FX, OPT_LANG, OPT_VOLFX, OPT_VOLMU, OPT_CHIP, OPT_PAN, OPT_MON, OPT_FRIEND, OPT_LOAD, OPT_FALL, OPT_WET, OPT_KEYS, OPT_COUNT };
 extern int g_opt[OPT_COUNT];                    /* the main program puts its settings in before front_step() and takes them back after C_OPTIONS */
 extern Game g_game;
 /* several players: how many were asked for, whom each character belongs to (1..4, 0 = nobody special), and what the main program tells about the controllers */
@@ -17,6 +17,7 @@ extern int g_players, g_own[4], g_pads, g_okpad, g_newpad, g_seat;          /* c
 extern bool g_here[5];                          /* players who have a controller */
 extern Nav g_nav[5];                            /* what every player does, 0 = controllers without a player */
 int  front_turn(void);                          /* the only player who may choose now, 0 = anybody */
+int  front_lastowner(void);                     /* team page with all four chosen: the player who chose the last one, else 0 */
 void front_wipe(void);                          /* self test: deletes its saved games */
 bool front_init(const char *dir);               /* dir: where saved games go */
 void front_open(int screen);
@@ -41,6 +42,7 @@ int  front_step(World *w, const Nav *n, float dt);                              
 void front_draw(const World *w, int W, int H, bool pad);
 int  front_song(void);                          /* -1 = silence */
 int  front_map(void);                           /* number of the map to play */
+int  front_cursor(void);                        /* the figure the cursor is on in the choice of the team (tests) */
 int  front_goal(void);                          /* 1 = all have to leave, 2 = the first one wins */
 void front_begin(World *w);                     /* after loading: gives the team what it carries */
 void front_end(World *w, bool won);             /* mission over; lost with time left = everybody has fallen */

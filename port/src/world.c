@@ -320,6 +320,41 @@ void light(World *w, float x, float y, float z, float r, float g, float b, float
     w->lt[k] = (Light){ x, y, z, r, g, b, rad, life, life };
 }
 
+Decal g_decal[MAXDECAL]; int g_ndecal;
+void decal_add(const Decal *d) { g_ndecal = (g_ndecal % MAXDECAL + MAXDECAL) % MAXDECAL; g_decal[g_ndecal] = *d; g_ndecal = (g_ndecal + 1) % MAXDECAL; }
+static void mark(const World *w, float x, float y, float z, float nx, float ny, float nz, float size, int kind)      /* the last 256 stay; no random numbers, the comparisons with the original count them */
+{
+    if (!w->fx || size < .04f) return;
+    const float s = sinf(x * 12.9898f + y * 78.233f + z * 37.719f) * 43758.547f;
+    decal_add(&(Decal){ x, y, z, nx, ny, nz, size, s - floorf(s), kind, 1 });
+}
+static void soot(const World *w, float x, float y, float z, float r)    /* scorched floor and walls round an explosion: only on flat floors and plain walls */
+{
+    static const float D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+    const int ix = (int)floorf(x), iy = (int)floorf(y);
+    if (!w->fx || !in3(ix, iy, 0)) return;
+    const float g = world_floor(w, x, y, z + .05f), h = fmaxf(z, g) + .3f;     /* the floor under it, not one above */
+    if (g > z - .7f && fabsf(g - roundf(g)) < .001f) {                       /* not on stairs, not on a lift on its way */
+        const int k = (int)roundf(g);
+        if (in3(ix, iy, k)) {
+            const uint32_t c = w->L.c[idx3(ix, iy, k)];
+            if ((c & C_FLOOR) && FLOORT(c) == 0) mark(w, x, y, k + .025f, 0, 0, 1, r, 1);
+            else if (k > 0 && blk(w->L.c[idx3(ix, iy, k - 1)]) <= 1) mark(w, x, y, (float)k, 0, 0, 1, r, 1);
+        }
+    }
+    if (solidpt(w, x, y, h)) return;
+    for (int k = 0; k < 4; k++) {
+        float a = 0;
+        for (float d = .05f; d < .75f; d += .05f) {
+            if (!solidpt(w, x + D[k][0] * d, y + D[k][1] * d, h)) { a = d; continue; }
+            float b = d;                                                         /* between the last free point and this one: the face of the wall */
+            for (int i = 0; i < 6; i++) { const float m = (a + b) * .5f; if (solidpt(w, x + D[k][0] * m, y + D[k][1] * m, h)) b = m; else a = m; }
+            mark(w, x + D[k][0] * a, y + D[k][1] * a, h, -D[k][0], -D[k][1], 0, r * (1 - a / .9f), 1);
+            break;
+        }
+    }
+}
+void decal_soot(const World *w, float x, float y, float z, float r) { soot(w, x, y, z, r); }
 static void sparks(World *w, float x, float y, float z, float nx, float ny, float nz, int n)
 {
     static const int DUST[5] = { 12, 2, 27, 3, 12 };
@@ -436,6 +471,7 @@ void explode(World *w, float x, float y, float z, int kind, int dir, int col, in
 {
     int ix = (int)floorf(x), iy = (int)floorf(y), iz = (int)floorf(z);
     boomfx(w, x, y, z, kind == 3 ? 2.2f : kind == 2 ? 1.6f : 1, col);
+    soot(w, x, y, z, kind == 3 ? 1.1f : kind == 2 ? .9f : 1);
     if (!in3(ix, iy, iz)) return;
     if (kind < 2) { blast(w, ix, iy, iz, owner); return; }
     /* rockets and energy: the full force for the one that is hit, and fire that runs on from there ($152f6, $15ad2, $1587c); the original has no blast around them */
@@ -737,7 +773,7 @@ void walk(World *w, Char *c, float wx, float wy, bool jump, float dt)
     c->x = clampf(c->x, .3f, MW - .3f); c->y = clampf(c->y, .3f, MW - .3f);
     if (hit >= 0 && (blk(w->L.c[hit]) == 20 || blk(w->L.c[hit]) == 21)) opendoor(w, c, hit, false);
     float ws = waterz(w, c->x, c->y, c->z + .05f), g = world_floor(w, c->x, c->y, c->z + .34f), depth = ws > 0 ? ws - c->z : 0;
-    bool swim = depth > .85f, climb = false;
+    bool swim = depth > .85f || (jump && depth > .6f && (c->underwater || !c->ground)), climb = false;          /* whoever wants up gets the head out, also where the water is just one cell deep */
     float push = hypotf(wx, wy);
     if (depth > .25f && hit >= 0 && push > .3f && c->pitch > -.35f && !c->dive) {       /* whoever looks down wants to dive */
                   /* in the water in front of an edge that lies below the surface: pull up onto it */
@@ -851,8 +887,9 @@ static bool clear_to(const World *w, float x, float y, float z, float dx, float 
 }
 #define EGGR .27f                                /* closed eggs: as wide and high as their picture */
 #define EGGH .55f
-void shoot(World *w, int who, float spread, float damage, int col, bool casing)
+void shoot(World *w, int who, float spread, float damage, int col, int round)
 {
+    const bool casing = round == 1;                              /* sounds and splashes once per shot; holes from every pellet */
     Char *c = &w->ch[who];
     float sa = frnd() * 6.28f, sr = sqrtf(frnd()) * spread;
     float yaw = c->yaw + cosf(sa) * sr, pt = c->pitch + sinf(sa) * sr, cp = cosf(pt), dx = sinf(yaw) * cp, dy = -cosf(yaw) * cp, dz = sinf(pt);
@@ -946,9 +983,16 @@ void shoot(World *w, int who, float spread, float damage, int col, bool casing)
             float q[3] = { 0, 0, 0 };
             if (!solidpt(w, ox, y, z)) q[0] = dx > 0 ? -1 : 1;
             else if (!solidpt(w, x, oy, z)) q[1] = dy > 0 ? -1 : 1;
-            else q[2] = dz > 0 ? -1 : 1;
+            else if (!solidpt(w, x, y, oz) || fabsf(dz) > hypotf(dx, dy)) q[2] = dz > 0 ? -1 : 1;
+            else if (fabsf(dx) > fabsf(dy)) q[0] = dx > 0 ? -1 : 1;       /* deep in an inner corner: the wall it came at */
+            else q[1] = dy > 0 ? -1 : 1;
             if (wet) { for (int i = 0; i < 5 && w->fx; i++) padd(w, 1, ox + q[0] * .03f, oy + q[1] * .03f, oz + q[2] * .03f, srnd() * .12f, srnd() * .12f, .15f + frnd() * .35f, .5f + frnd() * .6f, .007f + frnd() * .008f, 17)->grav = -.4f; return; }      /* bubbles, no sparks under water */
             if (casing) { int b = blk(k); ricochet(w, x, y, z, t, b == 20 || b == 21); }
+            if (ramp(k, x - ix, y - iy) < 0 && blk(k) != 20 && blk(k) != 21) {      /* a hole where the round went in (not on stairs, they slope; not on doors, they move) */
+                float a = 0, b = 1;
+                for (int i = 0; i < 6; i++) { const float m = (a + b) * .5f; if (solidpt(w, ox + (x - ox) * m, oy + (y - oy) * m, oz + (z - oz) * m)) b = m; else a = m; }
+                mark(w, ox + (x - ox) * a, oy + (y - oy) * a, oz + (z - oz) * a, q[0], q[1], q[2], round ? .1f : .14f, round ? 0 : 2);
+            }
             sparks(w, ox, oy, oz, q[0], q[1], q[2], 12);
             impact(w, ox + q[0] * .04f, oy + q[1] * .04f, oz + q[2] * .04f, col);
             light(w, ox + q[0] * .1f, oy + q[1] * .1f, oz + q[2] * .1f, .2f + lr, .15f + lg, .05f + lb, 1.8f, .1f);
@@ -1101,10 +1145,10 @@ static void trail(World *w, const Char *c)
 
 void world_visuals(World *w, float dt)
 {
-    int wet = -1;                                                   /* endless sound of the place, or water as soon as one of the four stands in it */
+    int wet = -1;                                                   /* endless sound of the place, or water as soon as one of the four stands in it; in the original the dead count as well */
     particles(w, dt);
     shells(w, dt);
-    for (int i = 0; i < 4 && wet < 0; i++) { uint32_t c = cellat(w, (int)floorf(w->ch[i].x), (int)floorf(w->ch[i].y), (int)floorf(w->ch[i].z + .3f)); if (!border(c) && (c & C_WATER)) wet = WATERT(c); }
+    for (int i = 0; i < 4 && wet < 0; i++) if (!w->ch[i].dead) { uint32_t c = cellat(w, (int)floorf(w->ch[i].x), (int)floorf(w->ch[i].y), (int)floorf(w->ch[i].z + .3f)); if (!border(c) && (c & C_WATER)) wet = WATERT(c); }
     snd_ambience(w->L.atmos, wet);
 }
 void world_step(World *w, const Input in[4], const bool human[4], float dt)
@@ -1238,6 +1282,7 @@ bool world_load(World *w, int map)
     }
     w->mont = .1f;
     items_start(w);
+    memset(g_decal, 0, sizeof g_decal); g_ndecal = 0;
     order_reset();
     snd_quiet();
     w->dirty = true;

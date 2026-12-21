@@ -163,6 +163,9 @@ bool parts(vec3 ro, vec3 rd, vec3 ird, ivec3 p, uint c, float tmax, inout Hit h)
     return hit;
 }
 
+// 1 on the axis k, 0 elsewhere: some drivers (Adreno 840) compute wrong pictures from a vector with a changing index such as p[k]
+vec3 axis(int k) { return vec3(equal(ivec3(k), ivec3(0, 1, 2))); }
+
 // rd need not be normalized, t counts in units of rd
 bool grid(vec3 ro, vec3 rd, float tmax, out Hit h) {
     rd = mix(rd, vec3(1e-6), lessThan(abs(rd), vec3(1e-6)));
@@ -171,19 +174,23 @@ bool grid(vec3 ro, vec3 rd, float tmax, out Hit h) {
     vec3 tm = (vec3(p) + max(vec3(st), 0.0) - ro) * ird;
     float t = 0.0;
     int ax = -1;
+    bool past = false;
     h.last = inside(p) ? texelFetch(uSky, p, 0).r : 15u;
     h.t = tmax; h.n = vec3(0); h.uv = vec2(0); h.layer = -1; h.maxuv = 1.0; h.cell = p;
     for (int i = 0; i < 70; i++) {
         if (!inside(p) || t > tmax) return false;
         uint c = cell(p), b = blk(c);
-        if (edge(c) && (st.z > 0 || p.z >= int(floor(uEye.z)))) return false;   // the rim of the map shows sky; looked at from above it shows the roof of what lies below
+        if (edge(c)) {                                                          // the rim of the map shows sky, but only beside the viewer: from above one sees the roof of what lies below, from below what is built higher up
+            if (st.z > 0 ? p.z <= int(floor(uEye.z)) : p.z >= int(floor(uEye.z))) return false;
+            past = past || st.z > 0;
+        }
         vec3 q = ro + rd * t - vec3(p);
         if (ax == 2 && st.z > 0 && (c & 0x601u) == 1u) {                        // floor plate from below
             h.t = t; h.n = vec3(0, 0, -1); h.uv = q.xy; h.layer = L_FLOOR; h.cell = p; return true;
         }
         if (b <= 1u && ax >= 0) {
             h.t = t; h.cell = p;
-            h.n = vec3(0); h.n[ax] = -float(st[ax]);
+            h.n = -vec3(st) * axis(ax);
             h.uv = sideuv(q, h.n);
             if (b == 1u) h.layer = ax == 2 ? L_CRATETOP : L_CRATE;
             else if (ax == 2) h.layer = st.z < 0 ? L_TOP : L_UNDER;
@@ -194,7 +201,7 @@ bool grid(vec3 ro, vec3 rd, float tmax, out Hit h) {
             return true;
         }
         int nx = tm.x < tm.y ? (tm.x < tm.z ? 0 : 2) : (tm.y < tm.z ? 1 : 2);
-        float to = tm[nx];
+        float to = dot(tm, axis(nx));
         if (b == 7u || (b >= 16u && b <= 21u) || ((c & 32u) != 0u && (c >> 28) >= 8u) || (c & 0x601u) == 0x401u) {
             if (parts(ro, rd, ird, p, c, min(to + 1e-4, tmax), h)) return true;
         }
@@ -206,8 +213,8 @@ bool grid(vec3 ro, vec3 rd, float tmax, out Hit h) {
                 h.t = to; h.n = vec3(0, 0, 1); h.uv = g; h.layer = L_STAIN; h.cell = p; return true;
             }
         }
-        h.last = texelFetch(uSky, p, 0).r;
-        t = to; ax = nx; p[nx] += st[nx]; tm[nx] += td[nx];
+        if (!past) h.last = texelFetch(uSky, p, 0).r;                           // the cells behind the rim know nothing about the sky
+        t = to; ax = nx; p += st * ivec3(axis(nx)); tm += td * axis(nx);
     }
     return false;
 }
@@ -247,10 +254,10 @@ float visible(vec3 ro, vec3 rd, float tmax) {
         if (b <= 1u && ax >= 0) return 0.0;
         if (ax == 2 && st.z > 0 && (c & 0x601u) == 1u) return 0.0;
         int nx = tm.x < tm.y ? (tm.x < tm.z ? 0 : 2) : (tm.y < tm.z ? 1 : 2);
-        float to = tm[nx];
+        float to = dot(tm, axis(nx));
         if (b == 20u || b == 21u) {
-            int k = b == 20u ? 1 : 0;
-            float q = (float(p[k]) + 0.5 - ro[k]) * ird[k];
+            vec3 m = b == 20u ? vec3(0, 1, 0) : vec3(1, 0, 0);
+            float q = (dot(vec3(p), m) + 0.5 - dot(ro, m)) * dot(ird, m);
             if (q > t && q < to && q < tmax && abs(ro.z + rd.z * q - float(p.z) - 0.5) > texelFetch(uAnim, p, 0).r * 0.5) return 0.0;
         }
         if ((c & 0x601u) == 0x401u) {
@@ -258,7 +265,7 @@ float visible(vec3 ro, vec3 rd, float tmax) {
             if (q > t && q < to && q < tmax) return 0.0;
         }
         if (nx == 2 && st.z < 0 && (c & 0x601u) == 1u && to < tmax) return 0.0;
-        t = to; ax = nx; p[nx] += st[nx]; tm[nx] += td[nx];
+        t = to; ax = nx; p += st * ivec3(axis(nx)); tm += td * axis(nx);
     }
     return 1.0;
 }

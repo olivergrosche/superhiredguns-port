@@ -36,14 +36,15 @@ void gear_wear(World *w, Char *c, uint32_t amount)              /* $1b2dc: fire 
     for (int i = 0; i < BAG; i++) ruin(&c->bag[i], &d);
     items_weigh(c);
 }
+int g_softfall, g_softwet;
 void gear_soak(World *w, Char *c)                               /* $1467a, once a second in deep water: hand and the first sixteen things */
 {
-    if (c->aqua == 100 || spared(w, c)) return;
+    if (c->aqua == 100 || spared(w, c) || g_softwet > 1) return;
     for (int i = -1; i < 16; i++) {
         Slot *s = i < 0 ? &c->hand : &c->bag[i];
         const uint8_t *t = item(s->id);
         if (!t || !t[257]) continue;
-        uint16_t d = (uint16_t)(t[257] << 8);
+        uint16_t d = (uint16_t)(t[257] << 8 >> (g_softwet == 1));
         ruin(s, &d);
     }
     items_weigh(c);
@@ -54,7 +55,7 @@ void gear_fall(World *w, int who, int levels, uint32_t cell)    /* $1cd0a: doubl
     uint32_t d = (uint32_t)(uint16_t)(c->weight / (c->agility ? c->agility : 1) + c->physique) << 5;
     for (int i = 0; i < levels; i++) { d <<= 1; if (d > 0x1000000) d = 0x1000000; }
     if ((cell & C_WATER) && !border(cell)) { if (WATERT(cell) >= 1) return; d >>= 2; }
-    player_hurt(w, who, (int)d);
+    if (g_softfall < 2) player_hurt(w, who, (int)(d >> (g_softfall == 1)));
     snd_sfx(SB_CHIP, 2, V_LAND + (who & 1), levels > 1 ? 60 : 42, levels > 1 ? 440 : 310, SP_NONE);      /* not in the original: there one hears only the cry; on a voice of its own, so that no footstep cuts it off */
 }
 
@@ -77,6 +78,7 @@ uint32_t mine_blow(World *w, int cell)                          /* $1cb0a: fire 
     setc(w, cell, w->L.c[cell] & ~(0xF0000000u | C_AUX));
     for (int k = 0; k < 6; k++) if (t[274 + k]) ball_put(w, x, y, z, D[k], 1, t[274 + k] - 1, 1, 255, x + .5f, y + .5f, z + .3f);
     boomfx(w, x + .5f, y + .5f, z + .2f, t[274] > 2 ? 1.6f : 1, 0);
+    decal_soot(w, x + .5f, y + .5f, z + .02f, .9f);
     return (uint32_t)be16(t + 274 + 280) << 11;                 /* the original reads its strength from the record of the next thing by mistake: deadly for nearly everybody */
 }
 

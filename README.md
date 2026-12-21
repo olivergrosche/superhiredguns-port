@@ -20,7 +20,7 @@ SuperHiredGuns makes every one of these windows a free 3D view. Same places, sam
 <tr><td><b>A team that thinks</b></td><td>Companions follow, defend and heal themselves, and take your orders.</td></tr>
 <tr><td><b>Checked against the original</b></td><td>Monsters, explosions, powers and sound ran side by side with the original program, step by step: no difference.</td></tr>
 <tr><td><b>The sound of the Amiga</b></td><td>A model of its sound chip plays the original music and effects, as an Amiga 500 or 1200.</td></tr>
-<tr><td><b>Light, water, particles</b></td><td>Modern effects on the old graphics. You can switch them off, and on slow graphics chips the picture gets a little coarser by itself to stay smooth.</td></tr>
+<tr><td><b>Light, water, particles</b></td><td>Modern effects on the old graphics, bullet holes and soot included. You can switch them off, and on slow graphics chips the picture gets a little coarser by itself to stay smooth.</td></tr>
 <tr><td><b>English and German</b></td><td>Change at any time, the original texts too.</td></tr>
 </table>
 
@@ -113,7 +113,7 @@ Game files, saved games and settings are in `~/Library/Application Support/Super
 <details>
 <summary><b>Android</b></summary>
 
-Android 8 or newer, 64 bit; tested on 16 and 17. Install the APK and copy your files into `Download` or `Documents`. The app asks for access to your files, finds the game, and copies it once. You can take the access away again afterwards.
+Android 8 or newer, 64 bit; tested on 12, 16 and 17. Install the APK and copy your files into `Download` or `Documents`. The app asks for access to your files, finds the game, and copies it once. You can take the access away again afterwards.
 
 </details>
 
@@ -141,10 +141,10 @@ To learn its own internet address, the game also asks public servers made for th
 | | Controller | Mouse and keyboard | Touch |
 |---|---|---|---|
 | walk, look | sticks | `W A S D`, mouse | push on the left, swipe on the right |
-| shoot, use | RT | left button | tap; keep the finger down to keep firing |
+| shoot, use | RT | left button | tap on the right (with four equal views: into your own view); keep the finger there to keep firing |
 | reload | LT or X | right button, `R` | RELOAD |
 | pick up, switch, push | A | `E` | ACTION |
-| change weapon | D-pad left, right | wheel | WEAPON |
+| change weapon (grenades after the last gun) | D-pad left, right | wheel | WEAPON |
 | bag, map, stats | Y, BACK | `I`, `M`, `C` | BAG, MAP |
 | change character | LB, RB | `1` to `4` | tap the small view |
 | team follows or waits, order wheel | B, hold B | `F`, hold `F` | TEAM, hold TEAM |
@@ -155,8 +155,8 @@ Everything else is in the game: `F1`, or START and *Controls*. The touch buttons
 
 ## What differs from the original
 
-Free movement and free aiming; companions think for themselves; surfacing and climbing out of deep water; poison ends after a while. Your shots do not hurt your own team, unless you switch
-*Friendly fire* on. Monsters can be made easier in the options.
+Free movement and free aiming; companions think for themselves and go for air in time; surfacing and climbing out of deep water; poison ends after a while; bullet holes and soot; grenades come round in the weapon change. Your shots do not hurt your own team, unless you switch
+*Friendly fire* on. Out of the box, falls hurt and water wears out equipment only half as much as in the original (options *Damage from falls* and *Water damage to equipment*: *As in the original*, *Half as much*, *None*). The sound of water stops for a character who died in it. Monsters can be made easier in the options.
 
 <details>
 <summary><b>Building it yourself</b></summary>

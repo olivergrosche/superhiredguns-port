@@ -12,7 +12,7 @@
 static const struct { size_t at, n; } R[] = { JUST(L.c), JUST(L.c2), JUST(L.c3), JUST(L.blocks), JUST(L.trig), JUST(anim), FROM(ch, part), FROM(lt, lang), FROM(time, trail), FROM(timeleft, talk) };
 enum { REGIONS = sizeof R / sizeof *R, CELLREGIONS = 6, EVENTS = 512 };      /* the first six belong to the map the graphics card holds */
 typedef struct { uint8_t bank, num, ch, vol, spread, pad; int16_t per; } Snd;
-typedef struct { bool on, relight; uint32_t *base; Snd snd[128]; int nsnd; Part part[EVENTS]; int npart; Shell shell[64]; int nshell; Keys keys; uint16_t held; } Guest;
+typedef struct { bool on, relight; uint32_t *base; Snd snd[128]; int nsnd; Part part[EVENTS]; int npart; Shell shell[64]; int nshell; Decal dec[32]; int ndec; Keys keys; uint16_t held; } Guest;
 static Guest s_g[GUESTS];
 static uint32_t *s_base, *s_now; static bool s_new; Seen g_seen; int g_syncbytes, g_syncframes;
 static size_t words(void) { static size_t n; if (!n) for (int i = 0; i < REGIONS; i++) n += (R[i].n + 3) / 4; return n; }
@@ -38,7 +38,7 @@ static void tame(World *w)                      /* the host may be anybody: noth
 static void unlay(World *w, const uint32_t *d) { for (int i = 0; i < REGIONS; i++) { memcpy((char *)w + R[i].at, d, R[i].n); d += (R[i].n + 3) / 4; } }
 uint32_t sync_layout(void)
 {
-    uint32_t h = 2166136261u; const size_t x[] = { sizeof(World), sizeof(Char), sizeof(Monster), sizeof(Part), sizeof(Shell), sizeof(Keys), sizeof(Start), sizeof(Order), offsetof(Char, saidt), offsetof(Monster, ly), offsetof(World, gr) };
+    uint32_t h = 2166136261u; const size_t x[] = { sizeof(World), sizeof(Char), sizeof(Monster), sizeof(Part), sizeof(Shell), sizeof(Decal), sizeof(Keys), sizeof(Start), sizeof(Order), offsetof(Char, saidt), offsetof(Monster, ly), offsetof(World, gr) };
     for (size_t i = 0; i < sizeof x / sizeof *x; i++) h = (h ^ (uint32_t)x[i]) * 16777619u;
     for (int i = 0; i < REGIONS; i++) h = ((h ^ (uint32_t)R[i].at) * 16777619u ^ (uint32_t)R[i].n) * 16777619u;
     return h;
@@ -68,6 +68,7 @@ void sync_collect(World *w)
     for (int i = 0; i < GUESTS; i++) { any |= s_g[i].on; s_g[i].relight |= w->relight; }
     for (int k = 0; k < w->npart; k++) if (w->part[k].born) { w->part[k].born = 0; for (int i = 0; i < GUESTS && any; i++) if (s_g[i].on && s_g[i].npart < EVENTS) s_g[i].part[s_g[i].npart++] = w->part[k]; }
     for (int k = 0; k < MAXSHELL; k++) if (w->shell[k].born) { w->shell[k].born = 0; for (int i = 0; i < GUESTS && any; i++) if (s_g[i].on && s_g[i].nshell < 64) s_g[i].shell[s_g[i].nshell++] = w->shell[k]; }
+    for (int k = 0; k < MAXDECAL; k++) if (g_decal[k].born) { g_decal[k].born = 0; for (int i = 0; i < GUESTS && any; i++) if (s_g[i].on && s_g[i].ndec < 32) s_g[i].dec[s_g[i].ndec++] = g_decal[k]; }      /* bullet holes and soot go once, like particles */
 }
 static uint8_t *put(uint8_t *o, const void *d, size_t n) { if (n) memcpy(o, d, n); return o + n; }
 static uint8_t *num(uint8_t *o, uint32_t v) { for (; v > 127; v >>= 7) *o++ = (uint8_t)(v | 128); *o++ = (uint8_t)v; return o; }
@@ -95,11 +96,12 @@ bool sync_send(const World *w, int i, const uint8_t who[4], int you, const int l
     o = num(o, (uint32_t)g->nsnd); o = put(o, g->snd, (size_t)g->nsnd * sizeof(Snd));
     o = num(o, (uint32_t)g->npart); o = put(o, g->part, (size_t)g->npart * sizeof(Part));
     o = num(o, (uint32_t)g->nshell); o = put(o, g->shell, (size_t)g->nshell * sizeof(Shell));
+    o = num(o, (uint32_t)g->ndec); o = put(o, g->dec, (size_t)g->ndec * sizeof(Decal));
     uLongf z = compressBound((uLong)cap); const uint32_t size = (uint32_t)(o - raw);
     memcpy(zip, &size, 4);
     if (compress2(zip + 4, &z, raw, size, 1) != Z_OK || !net_send(i, M_FRAME, zip, z + 4)) return false;
     uint32_t *t = g->base; g->base = s_now; s_now = t;
-    g->nsnd = g->npart = g->nshell = 0; g->relight = false; g_syncbytes += (int)z + 9; g_syncframes++;
+    g->nsnd = g->npart = g->nshell = g->ndec = 0; g->relight = false; g_syncbytes += (int)z + 9; g_syncframes++;
     return true;
 }
 void sync_keys(int i, const Keys *k)
@@ -161,6 +163,13 @@ bool sync_take(const uint8_t *d, size_t n)
     for (; k; k--) { Part q; if (!get(&p, e, &q, sizeof q)) return false; if (q.life > 0 && q.life <= q.max && q.max < 10 && fabsf(q.size) < 1 && fabsf(q.grow) < 2 && q.ramp < 8 && q.type < 4 && s_npart < 2048) s_part[s_npart++] = q; }
     if (!gnum(&p, e, &k) || k > 64) return false;
     for (; k; k--) { Shell q; if (!get(&p, e, &q, sizeof q)) return false; if (q.kind >= 0 && q.kind <= 4 && s_nshell < 256) s_shell[s_nshell++] = q; }
+    if (!gnum(&p, e, &k) || k > 32) return false;
+    for (; k; k--) {                                                     /* only what can be: inside the map, a normal along one axis, sizes the game makes */
+        Decal q; if (!get(&p, e, &q, sizeof q)) return false;
+        const float a = fabsf(q.nx) + fabsf(q.ny) + fabsf(q.nz);
+        if (q.x >= 0 && q.x <= MW && q.y >= 0 && q.y <= MW && q.z >= 0 && q.z <= MH && a == 1 && (q.nx == 0 || fabsf(q.nx) == 1) && (q.ny == 0 || fabsf(q.ny) == 1) && (q.nz == 0 || fabsf(q.nz) == 1)
+            && q.size >= .04f && q.size <= 1.2f && q.seed >= 0 && q.seed < 1 && q.kind >= 0 && q.kind <= 2) { q.born = 0; decal_add(&q); }
+    }
     s_new = g_seen.on = true; g_syncbytes += (int)n + 5; g_syncframes++;
     return true;
 }
