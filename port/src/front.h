@@ -2,8 +2,8 @@
 #ifndef HG_FRONT_H
 #define HG_FRONT_H
 #include "hg.h"
-enum { G_TEST, G_CAMPAIGN, G_ACTION, G_TRAINING };
-enum { F_NONE, F_TITLE, F_KIND, F_LIST, F_TEAM, F_WORLD, F_ASK, F_BRIEF, F_PAUSE, F_FAILED, F_DONE, F_OUTRO, F_SLOTS, F_OPTIONS, F_PLAYERS, F_JOIN, F_WHO, F_KEYS, F_NET, F_NETWAIT, F_CODE, F_COUNT };                         /* F_KEYS: arranging the finger buttons; they are drawn by touch.c */
+enum { G_TEST, G_CAMPAIGN, G_ACTION, G_TRAINING, G_BUILD };                          /* G_BUILD: a map of the builder, GEN_MAP */
+enum { F_NONE, F_TITLE, F_KIND, F_LIST, F_TEAM, F_WORLD, F_ASK, F_BRIEF, F_PAUSE, F_FAILED, F_DONE, F_OUTRO, F_SLOTS, F_OPTIONS, F_PLAYERS, F_JOIN, F_WHO, F_KEYS, F_NET, F_NETWAIT, F_CODE, F_BUILD, F_GENCODE, F_GENLIST, F_COUNT };                         /* F_KEYS: arranging the finger buttons; they are drawn by touch.c */
 enum { C_NONE, C_QUIT, C_PLAY, C_RESUME, C_LOADED, C_TEST, C_HELP, C_OPTIONS, C_FIRST, C_SEAT, C_SWAP };            /* what the main program has to do */
 typedef struct { bool dead; int physique, agility, experience, kills; Slot hand, bag[BAG]; } Member;
 typedef struct { int kind, team[4], place, dest, missions, fallen, carry; bool seen[48]; Member m[4]; } Game;     /* carry = the members bring what they had */
@@ -50,4 +50,8 @@ bool front_save(World *w, int slot, bool inside);                               
 void front_suspend(World *w);                   /* the program may be ended from outside: keeps a mission in progress as the automatic saved game */
 bool front_load(World *w, int slot);            /* fills g_game; slot -1 after the map has been loaded: puts the world back */
 int  front_savedmap(int *active);
+const char *front_gencode(void);                /* the code on the page of the map builder */
+const char *front_kept(int i);                  /* the code of the i-th kept map, NULL past the end */
+const char *front_keptname(int i);              /* and its name */
+bool front_shows(const char *t);                /* tests: this text (German) is on the last picture */
 #endif

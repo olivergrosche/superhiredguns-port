@@ -20,7 +20,7 @@ LINK+=(--rename-manifest-package "${HG_PACKAGE:-${HG_ID:-org.super7.superhiredgu
 rm -rf "$A/out/build"; mkdir -p "$B/lib/arm64-v8a" "$B/classes" "$B/assets"
 (cd "$P" && py -3 -I embed.py)
 W="-Wall -Wextra -Wno-missing-field-initializers -Wno-sign-compare -Wno-unused-const-variable"; O=()
-for f in main gfx world monster orders gear block front touch items win sound data text import net wan sync; do
+for f in main gfx world gen monster orders gear block front touch items win sound data text import net wan sync; do
   D=(); [ "$f" = main ] && D=(-Dmain=hg_main)
   "$CC" -c -O2 -std=gnu11 -fsigned-char -fPIC $W "${DEF[@]}" "${D[@]}" -I"$A/sdl" "$P/src/$f.c" -o "$B/$f.o" & O+=("$B/$f.o")
 done
@@ -35,7 +35,8 @@ cp -r "$A/res" "$B/res"
 if [ -n "${HG_ICON:-}" ]; then rm -f "$B/res/mipmap-xxxhdpi/ic_launcher_fg.png"; mkdir -p "$B/res/mipmap-xxxhdpi"; cp "$HG_ICON" "$B/res/mipmap-xxxhdpi/ic_launcher_fg.png"; fi
 [ -f "$B/res/mipmap-xxxhdpi/ic_launcher_fg.png" ] || (mkdir -p "$B/res/mipmap-xxxhdpi"; cd "$B/res/mipmap-xxxhdpi" && py -3 -I -c "import struct, zlib; c = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d)); open('ic_launcher_fg.png', 'wb').write(b'\x89PNG\r\n\x1a\n' + c(b'IHDR', struct.pack('>IIBBBBB', 432, 432, 8, 0, 0, 0, 0)) + c(b'IDAT', zlib.compress((b'\0' + b'\x70' * 432) * 432)) + c(b'IEND', b''))"; echo "no icon there: plain grey one")
 "$BT/aapt2.exe" compile --dir "$B/res" -o "$B/res.zip"
-"$BT/aapt2.exe" link -o "$B/base.apk" -I "$JAR" --manifest "$A/AndroidManifest.xml" -R "$B/res.zip" --min-sdk-version 26 --target-sdk-version 35 "${LINK[@]}"
+sed "s/android:label=\"SuperHiredGuns\"/android:label=\"${HG_NAME:-SuperHiredGuns}\"/" "$A/AndroidManifest.xml" > "$B/AndroidManifest.xml"
+"$BT/aapt2.exe" link -o "$B/base.apk" -I "$JAR" --manifest "$B/AndroidManifest.xml" -R "$B/res.zip" --min-sdk-version 26 --target-sdk-version 35 "${LINK[@]}"
 cp "${HG_GUNS:-$P/../waffen/waffen_rechts.dat}" "$B/assets/waffen_rechts.dat"
 (cd "$B" && py -3 -I - "${HG_BUNDLE:+$(cygpath -m "${HG_BUNDLE:-}")}" <<'PY'
 import sys, os, zipfile

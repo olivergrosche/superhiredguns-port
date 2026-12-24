@@ -17,6 +17,7 @@ SuperHiredGuns makes every one of these windows a free 3D view. Same places, sam
 <tr><td><b>A real 3D view</b></td><td>Walk, look and aim freely, with mouse and keyboard, controller or fingers. Four equal views as on the Amiga, one large and three small ones, or full screen, with or without the small ones.</td></tr>
 <tr><td><b>Co-op for four</b></td><td>On one machine, over the home network, or across the internet with a six-digit code, in any mix of Windows, Linux, Mac and Android. Plug in a controller in the middle of a mission and take over a free character.</td></tr>
 <tr><td><b>The whole game</b></td><td>Campaign, short action games and training, all 41 maps, saved games at any point.</td></tr>
+<tr><td><b>New maps without end</b></td><td>The <a href="#the-map-builder">Map Builder</a> makes missions from sliders and dice, at 15 kinds of places. A code of ten characters is the whole map: pass it on, and others play the same one.</td></tr>
 <tr><td><b>A team that thinks</b></td><td>Companions follow, defend and heal themselves, and take your orders.</td></tr>
 <tr><td><b>Checked against the original</b></td><td>Monsters, explosions, powers and sound ran side by side with the original program, step by step: no difference.</td></tr>
 <tr><td><b>The sound of the Amiga</b></td><td>A model of its sound chip plays the original music and effects, as an Amiga 500 or 1200.</td></tr>
@@ -37,6 +38,18 @@ Player 1 opens the game, the others join from their own machine, at home or acro
 <p align="center"><img src="screenshots/together.webp" alt="Four players on one PC screen; the same game with touch controls on a tablet and a phone"></p>
 
 <p align="center"><sub>Four players on a PC, and the touch controls on tablet and phone. The buttons can be moved to wherever your thumbs are.</sub></p>
+
+## The Map Builder
+
+*Start a new game*, *Map Builder*: choose a setting and a place, from the ranger post in the woods to the freight depot in the spaceport, set size, levels, water, monsters, puzzles and equipment, and roll the dice. Every place has a building plan of its own; the dice decide how it turns out this time.
+The way out is blocked, and what opens it has to be found first.
+
+<p align="center"><img src="screenshots/map-builder.webp" alt="Six built maps: a stepped temple, a moated fort, an island with a cabin, a fortress, a bone crypt and a dockyard"></p>
+
+<p align="center"><img src="screenshots/map-builder-menu.png" width="640" alt="The page of the Map Builder: eight sliders, the code of the map and a view from above"></p>
+
+Each map has a code, for example `D9NF2-G7XJ3`. Type it in on any machine with the same version and you get exactly this map. Maps you like can be kept in a list, saved games work as everywhere, and in a network game everybody gets the map from player 1.
+This is an addition, there was nothing like it in the original. The maps use the graphics of your own copy of the game.
 
 ## Give orders
 
@@ -155,7 +168,7 @@ Everything else is in the game: `F1`, or START and *Controls*. The touch buttons
 
 ## What differs from the original
 
-Free movement and free aiming; companions think for themselves and go for air in time; surfacing and climbing out of deep water; poison ends after a while; bullet holes and soot; grenades come round in the weapon change. Your shots do not hurt your own team, unless you switch
+Free movement and free aiming; companions think for themselves and go for air in time; surfacing and climbing out of deep water; the Map Builder; poison ends after a while; bullet holes and soot; grenades come round in the weapon change. Your shots do not hurt your own team, unless you switch
 *Friendly fire* on. Out of the box, falls hurt and water wears out equipment only half as much as in the original (options *Damage from falls* and *Water damage to equipment*: *As in the original*, *Half as much*, *None*). The sound of water stops for a character who died in it. Monsters can be made easier in the options.
 
 <details>
@@ -171,7 +184,7 @@ Windows and Android are built in Git Bash under Windows.
 
 The internet code needs a web server that introduces the players. The packages here use `https://shg.superseven.io/`; your own build has no such server and leaves the menu entries out, unless you name one: `HG_MEET=https://your.server/folder/` before the build. The script for it is `port/web/index.php` (PHP 7.2 or newer, no database). Its folder `daten` must not be reachable from outside: Apache sees to that by the `.htaccess` the script writes, other web servers need a rule. `port/tests/webtest.py` checks it.
 
-Comments in the code are English; names of test switches and some tools are German.
+Comments in the code are English; names of test switches and some tools are German. Where a comment names a file in `docs/`, it means working notes that are not part of this repository.
 
 </details>
 

@@ -151,7 +151,7 @@ static void burn(World *w, const Ball *b)
     int i = idx3(b->x, b->y, b->z), p = playerin(w, b->x, b->y, b->z);
     Sentry *s;
     mine_blow(w, i);
-    if ((w->L.c[i] & M_AUX) == C_AUX && w->L.style != 4) hatch(w, i);
+    if ((w->L.c[i] & M_AUX) == C_AUX && hatches(&w->L)) hatch(w, i);
     if (p >= 0) { int d = (b->dens + 1) * 4000; if (w->ch[p].shield == 86) d >>= 3; player_hurt(w, p, d); if (!w->ch[p].dead) gear_wear(w, &w->ch[p], d); }
     if ((s = sentry_in(w, b->x, b->y, b->z))) sentry_wound(w, s, ((g_strict ? s->dir : b->dens) + 1) * 5500);
     if (b->loose) {                                             /* aimed freely: everybody close to this part of its way */
@@ -392,7 +392,7 @@ static float ahead(World *w, const Ball *b)                     /* how much of t
 }
 void mon_step(World *w, float dt)                               /* called for every picture */
 {
-    if (w->L.style != 4) { w->eggt += dt; while (w->eggt >= .1f) { w->eggt -= .1f; eggs(w); } }
+    if (hatches(&w->L)) { w->eggt += dt; while (w->eggt >= .1f) { w->eggt -= .1f; eggs(w); } }
     w->mont += dt; while (w->mont >= .2f) { w->mont -= .2f; sentry_tick(w); if (w->monmode != MON_PEACE) mon_tick(w); }
     w->ballt += dt; while (w->ballt >= .22f) { w->ballt -= .22f; ball_tick(w); }
     w->fallt += dt; while (w->fallt >= .12f) { w->fallt -= .12f; block_fall(w); mon_fall(w); sentry_fall(w); }

@@ -4,11 +4,13 @@
 #include "front.h"
 #include "world.h"
 #include "net.h"
+#include "gen.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <zlib.h>
+#include <time.h>
 #ifdef _WIN32
 #include <direct.h>
 #define MKDIR(p) _mkdir(p)
@@ -158,6 +160,20 @@ static int own(const uint8_t **p)                                 /* the small l
     int c = *++*p;
     return c == 0x84 ? 142 : c == 0x96 ? 153 : c == 0x9C ? 154 : c == 0xA4 ? 132 : c == 0xB6 ? 148 : c == 0xBC ? 129 : 225;
 }
+static char s_said[6000]; static size_t s_nsaid;                  /* every text on the last picture and where it stands, for the self tests */
+static struct { int x, y, w, h; const char *t; } s_place[200]; static int s_nplace;
+static void noted(const Font *f, const char *t, int x, int y)
+{
+    const size_t n = strlen(t); if (!n || s_nsaid + n + 2 >= sizeof s_said || s_nplace == 200) return;
+    s_place[s_nplace].t = s_said + s_nsaid; s_place[s_nplace].x = x; s_place[s_nplace].y = y; s_place[s_nplace].h = f->h * f->tall; s_place[s_nplace++].w = 0;          /* put() adds the width */
+    memcpy(s_said + s_nsaid, t, n); s_nsaid += n; s_said[s_nsaid++] = '\n'; s_said[s_nsaid] = 0;
+}
+bool front_shows(const char *t)                                   /* a text that was broken into lines counts as well */
+{
+    t = tr(t);
+    for (const char *p = s_said; *p; p++) { size_t k = 0; while (t[k] && (p[k] == t[k] || (p[k] == '\n' && t[k] == ' '))) k++; if (!t[k]) return true; }
+    return false;
+}
 static int width(const Font *f, const char *t)
 {
     t = tr(t);
@@ -168,9 +184,9 @@ static int width(const Font *f, const char *t)
 }
 static int put(const Font *f, const char *t, int x, int y, const uint16_t *pal, int dim)      /* texts without places for numbers are translated here, forms where they are filled in */
 {
-    t = tr(t);
-    bool dots;
-    if (f->h < 8) { for (const uint8_t *p = (const uint8_t *)t; *p; p++) { int c = own(&p); glyph(f, c, x, y, pal, dim); x += glyphw(f, c); } return x; }
+    t = tr(t); noted(f, t, x, y);
+    bool dots; const int from = x, at_ = s_nplace;
+    if (f->h < 8) { for (const uint8_t *p = (const uint8_t *)t; *p; p++) { int c = own(&p); glyph(f, c, x, y, pal, dim); x += glyphw(f, c); } if (at_) s_place[at_ - 1].w = x - from; return x; }
     for (const uint8_t *p = (const uint8_t *)t; *p; p++) {
         int c = letter(&p, &dots), n = c == 0xDF ? 2 : 1;
         if (n == 2) c = 's';
@@ -186,10 +202,31 @@ static int put(const Font *f, const char *t, int x, int y, const uint16_t *pal, 
         }
         x += w;
     }
+    if (at_) s_place[at_ - 1].w = x - from;
     return x;
 }
 static void mid(const Font *f, const char *t, int cx, int y, const uint16_t *pal, int dim) { put(f, t, cx - width(f, t) / 2, y, pal, dim); }
 static void right(const Font *f, const char *t, int x, int y, const uint16_t *pal, int dim) { put(f, t, x - width(f, t), y, pal, dim); }
+static int lines(const Font *f, const char *t, int x, int y, int w, int step, const uint16_t *pal, bool centre)      /* a text broken into lines of this width; without colours it is only measured. How many there are */
+{
+    char b[160]; int n = 0;
+    for (t = tr(t); *t; n++) {
+        int good = 0, at = 0;
+        while (*t == ' ') t++;
+        while (t[at]) {                                          /* word by word */
+            int e = at + 1; while (t[e] && t[e] != ' ') e++;
+            if (e >= (int)sizeof b) break;
+            memcpy(b, t, e); b[e] = 0;
+            if (good && width(f, b) > w) break;
+            good = at = e;
+        }
+        if (!good) break;
+        memcpy(b, t, good); b[good] = 0; t += good;
+        if (pal) put(f, b, centre ? x + (w - width(f, b)) / 2 : x, y + n * step, pal, 256);
+    }
+    return n;
+}
+static int even(const Font *f, const char *t, int w) { const int n = lines(f, t, 0, 0, w, 0, NULL, false); while (w > 80 && lines(f, t, 0, 0, w - 8, 0, NULL, false) == n) w -= 8; return w; }       /* the narrowest width with as many lines: no single word is left over */
 static void latin(const uint8_t *t, int n, char *o)              /* text in the character set of the original -> UTF-8; o needs 2 n + 1 */
 {
     int k = 0;
@@ -247,7 +284,7 @@ static int s_scr, s_from, s_sel, s_page, s_n, s_cur, s_outpage, s_picno = -1;
 static float s_t, s_cx, s_cy, s_sx, s_sy, s_roll, s_note;
 static bool s_saving, s_late, s_padhint; static char s_cin[8];          /* s_padhint: a controller is in use; s_cin: code typed so far */
 static char s_msg[80];
-typedef struct { bool on, inside, dead[4]; int kind, place, missions, team[4]; } Slotinfo;
+typedef struct { bool on, inside, dead[4]; int kind, place, missions, team[4]; char code[GEN_CODE]; } Slotinfo;          /* code: of a built map */
 static Slotinfo s_slot[6], s_go;
 static int s_goslot = -1;                       /* what "Weiterspielen" takes up again: 6 = the mission that was left, 0 = the campaign, -1 = nothing */
 int g_players = 1, g_own[4], g_pads, g_okpad = -1, g_newpad = -1, g_seat; bool g_here[5]; Nav g_nav[5];
@@ -256,14 +293,14 @@ static const int OWN[4][4] = { { 0, 0, 0, 0 }, { 1, 2, 1, 2 }, { 1, 2, 3, 0 }, {
 static const uint32_t PBOX[5] = { 0x7B6353, 0x30A0D7, 0xD0B849, 0x3CB878, 0xA860C8 };
 static const uint16_t PINK[5][16] = { ALL(0x79b), ALL(0xda3), ALL(0x5bd), ALL(0x7b4), ALL(0xc6a) };
 int g_me = 1; bool g_away[5];
-typedef struct { int scr, from, sel, page, n, cur, outpage, pages, page4[4], saving, late, players, own[4], whocur[5], you; bool here[5]; float t, cx, cy, roll, note; char msg[80]; Game game; } Mirror;
+typedef struct { int scr, from, sel, page, n, cur, outpage, pages, page4[4], saving, late, players, own[4], whocur[5], you; bool here[5]; float t, cx, cy, roll, note; char msg[80]; Game game; GenSet gen; } Mirror;          /* gen: the settings of a built map */
 _Static_assert(sizeof(Mirror) <= MIRROR, "front_state() needs more room");
 static bool common(int s) { return s == F_JOIN || s == F_TEAM || s == F_WORLD || s == F_ASK || s == F_BRIEF || s == F_WHO || s == F_DONE || s == F_FAILED || s == F_OUTRO; }
 static bool s_anybody;                          /* the code was asked for in the middle of a game: for as many as there are figures, not only for those expected */
 bool front_shared(void) { return common(s_scr); }
 size_t front_state(void *o, int you)
 {
-    Mirror m = { .scr = s_scr, .from = s_from, .sel = s_sel, .page = s_page, .n = s_n, .cur = s_cur, .outpage = s_outpage, .pages = s_pages, .saving = s_saving, .late = s_late, .players = g_players, .you = you, .t = s_t, .cx = s_cx, .cy = s_cy, .roll = s_roll, .note = s_note, .game = g_game };
+    Mirror m = { .scr = s_scr, .from = s_from, .sel = s_sel, .page = s_page, .n = s_n, .cur = s_cur, .outpage = s_outpage, .pages = s_pages, .saving = s_saving, .late = s_late, .players = g_players, .you = you, .t = s_t, .cx = s_cx, .cy = s_cy, .roll = s_roll, .note = s_note, .game = g_game, .gen = g_genset };
     memcpy(m.page4, s_page4, sizeof m.page4); memcpy(m.own, g_own, sizeof m.own); memcpy(m.whocur, s_whocur, sizeof m.whocur); memcpy(m.here, g_here, sizeof m.here); memcpy(m.msg, s_msg, sizeof m.msg);
     memcpy(o, &m, sizeof m); return sizeof m;
 }
@@ -273,7 +310,7 @@ bool front_mirror(const void *d, size_t n)
 {
     Mirror m; if (n != sizeof m) return false;
     memcpy(&m, d, n); bool ok = common(m.scr) && within(m.from, 0, F_COUNT - 1) && within(m.sel, 0, 20) && within(m.page, 0, 4) && within(m.n, 0, 4) && within(m.cur, 0, 47) && within(m.outpage, 0, 5) && within(m.pages, 0, 4) && within(m.players, 1, 4) && within(m.you, 0, 4)
-        && within(m.game.place, 0, 47) && within(m.game.dest, 0, 47) && within(m.game.kind, 0, 3) && fabsf(m.cx) < 999 && fabsf(m.cy) < 999 && m.roll >= 0 && m.roll <= 12 && m.t >= 0;
+        && within(m.game.place, 0, 47) && (within(m.game.dest, 0, 47) || (m.game.kind == G_BUILD && m.game.dest == GEN_MAP && m.scr != F_WORLD && m.scr != F_ASK)) && within(m.game.kind, 0, 4) && gen_fine(&m.gen) && fabsf(m.cx) < 999 && fabsf(m.cy) < 999 && m.roll >= 0 && m.roll <= 12 && m.t >= 0;
     if (m.scr == F_TEAM) ok = ok && m.cur < 12;
     for (int i = 0; i < 4; i++) ok = ok && within(m.page4[i], 0, 11) && within(m.own[i], 0, 4) && within(m.game.team[i], 0, 11);
     for (int i = 0; i < 5; i++) ok = ok && within(m.whocur[i], 0, 3);
@@ -282,7 +319,7 @@ bool front_mirror(const void *d, size_t n)
     for (int i = 0; i < 48; i++) truth(&m.game.seen[i]);
     for (int i = 0; i < 4; i++) truth(&m.game.m[i].dead);
     s_scr = m.scr; s_from = m.from; s_sel = m.sel; s_page = m.page; s_n = m.n; s_cur = m.cur; s_outpage = m.outpage; s_pages = m.pages; s_saving = m.saving; s_late = m.late; s_t = m.t; s_cx = m.cx; s_cy = m.cy; s_roll = m.roll; s_note = m.note;
-    g_players = m.players; g_me = m.you; g_game = m.game; memcpy(s_page4, m.page4, sizeof s_page4); memcpy(g_own, m.own, sizeof g_own); memcpy(s_whocur, m.whocur, sizeof s_whocur); memcpy(g_here, m.here, sizeof g_here); memcpy(s_msg, m.msg, sizeof s_msg); s_msg[sizeof s_msg - 1] = 0;
+    g_players = m.players; g_me = m.you; g_game = m.game; g_genset = m.gen; memcpy(s_page4, m.page4, sizeof s_page4); memcpy(g_own, m.own, sizeof g_own); memcpy(s_whocur, m.whocur, sizeof s_whocur); memcpy(g_here, m.here, sizeof g_here); memcpy(s_msg, m.msg, sizeof s_msg); s_msg[sizeof s_msg - 1] = 0;
     for (int p = 0; p < 5; p++) g_away[p] = p != m.you;
     return true;
 }
@@ -309,7 +346,7 @@ static int has(int p) { int n = 0; for (int c = 0; c < 4; c++) n += g_own[c] == 
 static void hint(const char *t) { snprintf(s_msg, sizeof s_msg, "%s", tr(t)); s_note = 2.5f; }
 void front_hint(const char *t) { hint(t); s_note = 5; }
 bool g_touch;
-enum { H_PICK, H_STEP, H_UNDO, H_OK, H_MAP, H_NET, H_WHO, H_INET };          /* places on the picture that can be tapped, noted while drawing */
+enum { H_PICK, H_STEP, H_UNDO, H_OK, H_MAP, H_NET, H_WHO, H_INET, H_DEL };          /* places on the picture that can be tapped, noted while drawing */
 static struct { int x, y, w, h, kind, val; } s_hot[40];
 static int s_nhot, s_ox, s_oy, s_mapm = 1; static float s_s = 1;
 static float s_mapx, s_mapy, s_mapbottom;
@@ -317,6 +354,85 @@ static void hot(int x, int y, int w, int h, int kind, int val) { if (s_nhot < 40
 static bool slotread(int i, Slotinfo *o);
 static void ipfile(bool write);
 static void nokeys(Slot *s, int n) { for (int k = 0; k < n; k++) while (s[k].id >= 71 && s[k].id <= 76) { memmove(s + k, s + k + 1, (n - 1 - k) * sizeof *s); memset(s + n - 1, 0, sizeof *s); } }
+
+/* ---------------------------------------------------------------- the map builder: eight sliders and a seed make a code, the code is the map */
+enum { GB_CODE = GEN_SLIDERS, GB_DICE, GB_ALL, GB_KEEP, GB_LIST, GB_PLAY, GB_ROWS, PLACES = 15 };      /* the rows below the sliders */
+static const uint8_t ROW[GEN_SLIDERS] = { GS_ENV, GS_PLACE, GS_SIZE, GS_LEVELS, GS_WATER, GS_MONSTERS, GS_PUZZLES, GS_GEAR };         /* the sliders as they stand on the page: the place is what counts. In the code they keep their order */
+static GenSet s_gs = { { 2, 1, 1, 1, 1, 1, 1, 1 }, 0 };          /* the settings on the page */
+static bool s_gsin, s_gsok;                                     /* read from the file; its map has been built */
+static uint8_t s_view[23 * 23];                                 /* that map from above */
+static char s_gin[GEN_CODE];                                    /* a code being typed, without the dash */
+static char s_played[GEN_CODE];                                 /* the map of the last mission, "" = none yet */
+typedef struct { char code[GEN_CODE], name[28]; } Kept;
+static Kept s_kept[40]; static int s_nkept;
+#define GENABC GEN_ABC
+static uint32_t roll(void)                                       /* the dice of the page; not those of the game, whose order the tests count */
+{
+    static uint64_t st;
+    if (!st) st = (uint64_t)time(NULL) * 0x9E3779B97F4A7C15ull ^ (uint64_t)clock() * 0xD1B54A32D192ED03ull ^ (uint64_t)(uintptr_t)&st;
+    uint64_t z = (st += 0x9E3779B97F4A7C15ull);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull; z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    return (uint32_t)((z ^ (z >> 31)) >> 32);
+}
+static void kartfile(bool write)                                 /* spielstaende/karten.txt: "zuletzt CODE" (on the page), "gespielt CODE" (last mission), then "CODE name" for every kept map */
+{
+    char p[700], c[GEN_CODE], line[160];
+    snprintf(p, sizeof p, "%s/karten.txt", s_dir);
+    if (write) {
+        MKDIR(s_dir); FILE *f = fopen(p, "w"); if (!f) return;
+        gen_encode(&s_gs, c); fprintf(f, "zuletzt %s\n", c); if (*s_played) fprintf(f, "gespielt %s\n", s_played);
+        for (int i = 0; i < s_nkept; i++) fprintf(f, "%s %s\n", s_kept[i].code, s_kept[i].name);
+        fclose(f); return;
+    }
+    FILE *f = fopen(p, "r"); s_nkept = 0;
+    if (!f) return;
+    while (fgets(line, sizeof line, f)) {
+        char a[24] = ""; int at = 0; GenSet g;
+        if (sscanf(line, "%23s %n", a, &at) < 1) continue;
+        char *nm = line + at; size_t n = strlen(nm); while (n && (nm[n - 1] == '\n' || nm[n - 1] == '\r' || nm[n - 1] == ' ')) nm[--n] = 0;
+        if (!strcmp(a, "zuletzt")) { if (gen_decode(nm, &g)) s_gs = g; continue; }
+        if (!strcmp(a, "gespielt")) { if (gen_decode(nm, &g)) gen_encode(&g, s_played); continue; }
+        if (s_nkept >= 40 || !gen_decode(a, &g)) continue;
+        gen_encode(&g, s_kept[s_nkept].code); snprintf(s_kept[s_nkept].name, sizeof s_kept[s_nkept].name, "%s", n ? nm : s_kept[s_nkept].code); s_nkept++;
+    }
+    fclose(f);
+}
+static int placeno(const GenSet *g) { return g->v[GS_ENV] * 3 + g->v[GS_PLACE]; }          /* 0 .. PLACES - 1 */
+static void setplace(int p) { s_gs.v[GS_ENV] = (uint8_t)(p / 3); s_gs.v[GS_PLACE] = (uint8_t)(p % 3); }
+static void rollseed(void) { const uint32_t was = s_gs.seed; do s_gs.seed = roll() % GEN_SEEDS; while (s_gs.seed == was); }                /* another map of the same place */
+static void rollall(void)                                        /* another place as well: never the one on the page and never that of the last mission */
+{
+    const int now = placeno(&s_gs); GenSet g; const int last = gen_decode(s_played, &g) ? placeno(&g) : -1; int p;
+    do p = (int)(roll() % PLACES); while (p == now || p == last);
+    for (int i = 0; i < GEN_SLIDERS; i++) s_gs.v[i] = (uint8_t)(roll() % GEN_STEPS[i]);
+    setplace(p); rollseed();
+}
+static void pageread(void)                                      /* the first time: the last settings, or a place at random */
+{
+    if (s_gsin) return;
+    s_gsin = true; setplace((int)(roll() % PLACES)); rollseed(); kartfile(false);
+}
+static void keepname(char *o, size_t size)                      /* named after the place, "Stufentempel 3": higher than all the numbers there are */
+{
+    const char *e = tr(gen_value(&s_gs, GS_PLACE)); const size_t n = strlen(e); int top = 0;
+    for (int i = 0; i < s_nkept; i++) if (!strncmp(s_kept[i].name, e, n) && s_kept[i].name[n] == ' ') { const int v = lim(atoi(s_kept[i].name + n + 1), 0, 9998); if (v > top) top = v; }
+    snprintf(o, size, "%s %d", e, top + 1);
+}
+static void rebuild(void) { s_gsok = gen_build(&s_gs); gen_preview(s_view); if (!s_gsok) hint(g_err); }
+static int listpage(void) { return g_game.kind == G_BUILD ? F_BUILD : F_LIST; }          /* where a short mission goes back to */
+const char *front_gencode(void) { static char c[GEN_CODE]; gen_encode(&s_gs, c); return c; }
+const char *front_kept(int i) { return i >= 0 && i < s_nkept ? s_kept[i].code : NULL; }
+const char *front_keptname(int i) { return i >= 0 && i < s_nkept ? s_kept[i].name : NULL; }
+static void typed(int c)                                         /* a letter of a code; the last one takes the code over */
+{
+    const size_t n = strlen(s_gin); GenSet g;
+    if (c < 0) { if (n) s_gin[n - 1] = 0; return; }
+    if (n >= 10) { s_gin[0] = (char)c; s_gin[1] = 0; return; }
+    s_gin[n] = (char)c; s_gin[n + 1] = 0;
+    if (n + 1 < 10) return;
+    if (!gen_decode(s_gin, &g)) { hint("Code ungültig"); return; }
+    s_gs = g; rebuild(); kartfile(true); front_open(F_BUILD); s_sel = GB_PLAY; hint("Code übernommen");
+}
 
 int g_opt[OPT_COUNT];
 int front_screen(void) { return s_scr; }
@@ -335,6 +451,8 @@ void front_open(int screen)
     if (screen == F_PLAYERS) s_sel = lim(lim(g_pads, 1, 4) + net_guests(), 1, 4) - 1;
     if (screen == F_NET) ipfile(false);
     if (screen == F_CODE) { s_cin[0] = 0; s_sel = 4; }
+    if (screen == F_BUILD) { pageread(); rebuild(); }
+    if (screen == F_GENCODE) { s_gin[0] = 0; s_sel = 0; }
     if (screen == F_WHO) {
         s_anybody = true;                       /* from here on the code is for as many as there are figures */
         if (!has(1)) for (int c = 0; c < 4; c++) if (!gone(c) && g_own[c] < 2) { g_own[c] = 1; break; }
@@ -344,14 +462,14 @@ void front_open(int screen)
 }
 int front_map(void) { return g_game.dest; }
 int front_cursor(void) { return s_cur; }                        /* tests */
-int front_goal(void) { return g_game.kind == G_TEST ? 0 : g_game.dest < 1 || (size_t)g_game.dest * 542 > s_loc.n || rec(g_game.dest)[8] == 1 ? 1 : 2; }
+int front_goal(void) { return g_game.kind == G_TEST ? 0 : g_game.dest == GEN_MAP || g_game.dest < 1 || (size_t)g_game.dest * 542 > s_loc.n || rec(g_game.dest)[8] == 1 ? 1 : 2; }
 int front_song(void)
 {
     switch (s_scr == F_SLOTS || s_scr == F_OPTIONS || s_scr == F_WHO || s_scr == F_KEYS ? s_from : s_scr) {
-    case F_TITLE: case F_KIND: case F_LIST: case F_PLAYERS: case F_JOIN: case F_NET: case F_NETWAIT: case F_CODE: return 0;
+    case F_TITLE: case F_KIND: case F_LIST: case F_PLAYERS: case F_JOIN: case F_NET: case F_NETWAIT: case F_CODE: case F_BUILD: case F_GENCODE: case F_GENLIST: return 0;
     case F_TEAM: return 1;
     case F_WORLD: case F_ASK: case F_DONE: return 2;
-    case F_BRIEF: { int n = g_game.dest ? rec(g_game.dest)[528] : 0; return n >= 1 && n <= 5 ? 2 + n : 3; }
+    case F_BRIEF: { int n = g_game.dest == GEN_MAP ? 1 + g_genset.v[GS_ENV] % 5 : g_game.dest ? rec(g_game.dest)[528] : 0; return n >= 1 && n <= 5 ? 2 + n : 3; }
     case F_FAILED: return 10;
     case F_OUTRO: return 9;
     }
@@ -368,6 +486,11 @@ void front_begin(World *w)
     }
     for (int i = 0; i < 4 && w->ch[w->active].dead; i++) w->active = (w->active + 1) & 3;
     if (w->goal) talk(w, 4, w->active);
+    if (g_game.kind != G_BUILD) return;
+    char t[64]; snprintf(t, sizeof t, "%s", tr(gen_value(&g_genset, GS_PLACE)));                /* the original has no name for this place, so the view says where they are; what the leader has to say comes after it */
+    for (char *p = t; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32); else if ((uint8_t)*p == 0xC3 && p[1]) { p++; if ((uint8_t)*p >= 0xA0) *p = (char)(*p - 32); }
+    say(w, t);
+    pageread(); gen_encode(&g_genset, s_played); kartfile(true);
 }
 static void forget(void);
 static void keep(World *w)                                      /* $1040e: skills and things go on to the next mission */
@@ -413,8 +536,11 @@ static bool slotread(int i, Slotinfo *o)
     FILE *f = fopen(p, "rb");
     if (!f) return false;
     bool ok = fread(&h, sizeof h, 1, f) == 1 && h.magic == MAGIC && h.game == sizeof(Game);
+    uint8_t k[4 + GEN_CODE] = { 0 }; GenSet g;
+    if (ok && h.g.kind == G_BUILD) ok = !fseek(f, (long)(sizeof h + h.packed + 9), SEEK_SET) && fread(k, sizeof k, 1, f) == 1 && !memcmp(k, "KART", 4) && (k[4 + GEN_CODE - 1] = 0, gen_decode((const char *)k + 4, &g));
     fclose(f);
     if (!ok) return false;
+    if (h.g.kind == G_BUILD) gen_encode(&g, o->code);
     o->on = true; o->kind = h.g.kind; o->inside = h.packed > 0; o->place = h.packed ? h.g.dest : h.g.place; o->missions = h.g.missions;
     for (int k = 0; k < 4; k++) { o->team[k] = lim(h.g.team[k], 0, 11); o->dead[k] = h.g.carry && h.g.m[k].dead; }
     return true;
@@ -434,7 +560,8 @@ bool front_save(World *w, int slot, bool inside)
     slotname(slot, p, sizeof p); snprintf(t, sizeof t, "%s.neu", p);
     FILE *f = fopen(t, "wb");
     uint8_t who[9] = { 'W', 'E', 'R', '1', (uint8_t)g_players, (uint8_t)g_own[0], (uint8_t)g_own[1], (uint8_t)g_own[2], (uint8_t)g_own[3] };      /* behind everything else, so that older saved games stay good */
-    bool ok = f && fwrite(&h, sizeof h, 1, f) == 1 && (!n || fwrite(z, n, 1, f) == 1) && fwrite(who, sizeof who, 1, f) == 1;
+    uint8_t kart[4 + GEN_CODE] = { 'K', 'A', 'R', 'T' }; gen_encode(&g_genset, (char *)kart + 4);          /* a built map: its code, behind that */
+    bool ok = f && fwrite(&h, sizeof h, 1, f) == 1 && (!n || fwrite(z, n, 1, f) == 1) && fwrite(who, sizeof who, 1, f) == 1 && (g_game.kind != G_BUILD || fwrite(kart, sizeof kart, 1, f) == 1);
     if (f) ok = !fclose(f) && ok;
     free(z);
     if (!ok) { remove(t); return false; }
@@ -453,7 +580,7 @@ static void forget(void)                        /* the mission that was kept is 
     Slotinfo q; char p[700];
     if (slotread(6, &q) && q.kind == g_game.kind && q.place == g_game.dest) { slotname(6, p, sizeof p); remove(p); }
 }
-void front_wipe(void) { char p[700]; for (int i = 0; i < 7; i++) { slotname(i, p, sizeof p); remove(p); } }
+void front_wipe(void) { char p[700]; for (int i = 0; i < 7; i++) { slotname(i, p, sizeof p); remove(p); } snprintf(p, sizeof p, "%s/karten.txt", s_dir); remove(p); }
 bool front_load(World *w, int slot)
 {
     if (slot >= 0) {
@@ -464,11 +591,13 @@ bool front_load(World *w, int slot)
         Head h; uint8_t *z = NULL;
         bool ok = fread(&h, sizeof h, 1, f) == 1 && h.magic == MAGIC && h.game == sizeof(Game) && h.packed < 64u << 20;
         if (ok && h.packed) { z = malloc(h.packed); ok = z && fread(z, h.packed, 1, f) == 1; }
-        uint8_t who[9] = { 0 };
+        uint8_t who[9] = { 0 }, kart[4 + GEN_CODE] = { 0 }; GenSet g;
         if (ok && (fread(who, sizeof who, 1, f) != 1 || memcmp(who, "WER1", 4) || who[4] < 1 || who[4] > 4)) memset(who, 0, sizeof who);
+        if (ok && h.g.kind == G_BUILD) ok = fread(kart, sizeof kart, 1, f) == 1 && !memcmp(kart, "KART", 4) && (kart[4 + GEN_CODE - 1] = 0, gen_decode((const char *)kart + 4, &g));
         fclose(f);
         for (int i = 0; i < 4; i++) ok = ok && h.g.team[i] >= 0 && h.g.team[i] < 12;
-        ok = ok && h.g.place >= 0 && h.g.place < 48 && h.g.dest >= 0 && h.g.dest < 48;
+        ok = ok && h.g.kind >= 0 && h.g.kind <= G_BUILD && h.g.place >= 0 && h.g.place < 48 && ((h.g.dest >= 0 && h.g.dest < 48) || (h.g.kind == G_BUILD && h.g.dest == GEN_MAP));
+        if (ok && h.g.kind == G_BUILD) ok = gen_build(&g);                      /* the map comes back from its code */
         if (!ok) { free(z); return false; }
         free(s_packed); s_packed = z; s_head = h;
         g_players = who[4] ? who[4] : 1; for (int i = 0; i < 4; i++) g_own[i] = who[5 + i] > 4 ? 0 : who[5 + i];
@@ -500,6 +629,11 @@ static void padkey(int k) { if (k == 9) digit(-1); else if (k != 11) digit(k == 
 bool front_type(int c)
 {
     if (s_scr == F_CODE) { if (c == 8) digit(-1); else if (c >= '0' && c <= '9') digit(c - '0'); else return false; return true; }
+    if (s_scr == F_GENCODE) {                                   /* every letter of the keyboard; the arrows move on the pad */
+        const int u = c >= 'a' && c <= 'z' ? c - 32 : c; const char *q = u > 0 && u < 128 ? strchr(GENABC, u) : NULL;
+        if (c == 8) typed(-1); else if (q) typed(u); else return false;
+        return true;
+    }
     if (s_scr != F_NET) return false;
     const int last = netrows() - 1; const size_t n = strlen(s_ip);
     if (s_scr != F_NET) return false;
@@ -546,6 +680,7 @@ void front_tap(float x, float y, Nav *n)
         case H_NET: n->y = true; break;
         case H_INET: n->x = true; break;
         case H_WHO: n->pick = 1 + s_hot[i].val; n->ok = true; break;
+        case H_DEL: s_sel = s_hot[i].val; n->x = true; break;
         }
         return;
     }
@@ -580,8 +715,9 @@ int front_step(World *w, const Nav *n, float dt)
         break;
     case F_KIND:
         if (n->back) { front_open(F_TITLE); break; }
-        if ((k = menu(n, 4)) < 0) break;
-        if (k == 3) { front_open(F_NET); break; }
+        if ((k = menu(n, 5)) < 0) break;
+        if (k == 4) { front_open(F_NET); break; }
+        if (k == 3) { front_open(F_BUILD); break; }
         memset(&g_game, 0, sizeof g_game);
         g_game.kind = k == 0 ? G_CAMPAIGN : k == 1 ? G_ACTION : G_TRAINING;
         s_page = k == 2 ? 4 : 0;
@@ -593,7 +729,7 @@ int front_step(World *w, const Nav *n, float dt)
         if ((k = menu(n, listed(s_page))) >= 0) { g_game.dest = LIST[s_page].e[k].map; g_game.carry = 0; front_open(F_PLAYERS); }
         break;
     case F_PLAYERS:
-        if (n->back) { front_open(g_game.kind == G_CAMPAIGN ? F_KIND : F_LIST); break; }
+        if (n->back) { front_open(g_game.kind == G_CAMPAIGN ? F_KIND : listpage()); if (s_scr == F_BUILD) s_sel = GB_PLAY; break; }
         if ((k = menu(n, 4)) < 0) break;
         k = lim(k, lim(net_guests(), 0, 3), 3);                /* whoever is connected takes part */
         s_anybody = false; g_players = k + 1; memcpy(g_own, OWN[k], sizeof g_own); memset(g_here, 0, sizeof g_here); g_here[1] = true;
@@ -670,7 +806,7 @@ int front_step(World *w, const Nav *n, float dt)
         if (k == 1) { g_game.place = g_game.dest; front_open(F_WORLD); }
         break;
     case F_BRIEF:
-        if (n->back) { front_open(g_game.kind == G_CAMPAIGN ? F_WORLD : F_LIST); break; }
+        if (n->back) { front_open(g_game.kind == G_CAMPAIGN ? F_WORLD : listpage()); if (s_scr == F_BUILD) s_sel = GB_PLAY; break; }
         if (n->x && (g_players > 1 || g_pads > 1)) { front_open(F_WHO); break; }
         if ((n->ok || n->start) && s_t > .3f) { s_scr = F_NONE; return C_PLAY; }
         break;
@@ -685,13 +821,13 @@ int front_step(World *w, const Nav *n, float dt)
         if (k == 3) { front_open(F_SLOTS); s_saving = false; }
         if (k == 4) front_open(F_OPTIONS);
         if (k == 5) { s_scr = F_NONE; return C_PLAY; }
-        if (k == 6) { forget(); front_open(g_game.kind == G_CAMPAIGN ? F_WORLD : F_LIST); }
+        if (k == 6) { forget(); front_open(g_game.kind == G_CAMPAIGN ? F_WORLD : listpage()); }
         if (k == 7) { front_suspend(w); front_open(F_TITLE); }              /* kept, "Weiterspielen" leads back */
         break;
     case F_NET: {
         const NetGame *g; net_search(); const int c = net_games(&g), far_ = net_meets();
         if (s_sel > c + far_) s_sel = c + far_;
-        if (n->back) { net_close(); front_open(F_KIND); s_sel = 3; break; }
+        if (n->back) { net_close(); front_open(F_KIND); s_sel = 4; break; }
         if ((k = menu(n, c + far_ + 1)) < 0) break;
         if (k < c) net_join(g[k].addr);
         else if (far_ && k == c) front_open(F_CODE);
@@ -704,6 +840,54 @@ int front_step(World *w, const Nav *n, float dt)
         if (n->x) digit(-1); else if (n->ok) padkey(s_sel);
         break; }
     case F_KEYS: if (n->back || n->start || n->ok) { s_scr = F_OPTIONS; s_t = 2; s_sel = OPT_KEYS; } break;
+    case F_BUILD: {
+        if (n->back) { kartfile(true); front_open(F_KIND); s_sel = 3; break; }
+        if (n->y) { rollseed(); rebuild(); kartfile(true); break; }          /* Y or space: another map of the same place, the same settings */
+        k = menu(n, GB_ROWS);
+        if (s_sel < GEN_SLIDERS) {                               /* a slider: left, right, or once more on it */
+            if (!n->dx && k < 0) break;
+            const int i = ROW[s_sel], st = GEN_STEPS[i], d = n->dx < 0 ? -1 : 1;
+            s_gs.v[i] = (uint8_t)((s_gs.v[i] + d + st) % st); rebuild(); kartfile(true); break;
+        }
+        if (k == GB_CODE) front_open(F_GENCODE);
+        else if (k == GB_DICE) { rollseed(); rebuild(); }
+        else if (k == GB_ALL) { rollall(); rebuild(); }
+        else if (k == GB_KEEP) {
+            char c[GEN_CODE], t[80]; gen_encode(&s_gs, c);
+            for (int i = 0; i < s_nkept; i++) if (!strcmp(s_kept[i].code, c)) { hint("Schon gemerkt"); k = -1; }
+            if (k < 0) break;
+            if (s_nkept >= 40) { hint("Die Liste ist voll"); break; }
+            Kept q; snprintf(q.code, sizeof q.code, "%s", c); keepname(q.name, sizeof q.name); s_kept[s_nkept++] = q;
+            snprintf(t, sizeof t, tr("Gemerkt: %s"), q.name); hint(t);
+        }
+        else if (k == GB_LIST) { if (s_nkept) front_open(F_GENLIST); else hint("Noch keine Karte gemerkt"); }
+        else if (k == GB_PLAY) {
+            if (!s_gsok) rebuild();
+            if (!s_gsok) break;
+            memset(&g_game, 0, sizeof g_game); g_game.kind = G_BUILD; g_game.dest = GEN_MAP;
+            kartfile(true); front_open(F_PLAYERS); break;
+        }
+        if (k >= 0) kartfile(true);
+        break; }
+    case F_GENCODE: {                                           /* eight letters in a row, four rows; the last place erases */
+        if (n->back) { front_open(F_BUILD); s_sel = GB_CODE; break; }
+        int x = s_sel % 8, y = s_sel / 8; x = (x + (n->dx > 0) - (n->dx < 0) + 8) % 8; y = (y + (n->dy > 0) - (n->dy < 0) + 4) % 4; s_sel = y * 8 + x;
+        if (n->x) typed(-1); else if (n->ok) typed(s_sel == 31 ? -1 : GENABC[s_sel]);
+        break; }
+    case F_GENLIST: {
+        static int sure = -1;
+        if (n->back || !s_nkept) { front_open(F_BUILD); s_sel = GB_LIST; break; }
+        if (s_sel >= s_nkept) s_sel = s_nkept - 1;
+        if (n->x) {                                              /* X or backspace, twice: away with it */
+            if (sure != s_sel || s_note <= 0) { sure = s_sel; hint("Noch einmal: löschen"); break; }
+            memmove(s_kept + s_sel, s_kept + s_sel + 1, (size_t)(s_nkept - s_sel - 1) * sizeof *s_kept); s_nkept--; sure = -1; kartfile(true); hint("Gelöscht");
+            if (s_sel >= s_nkept && s_sel) s_sel--;
+            break;
+        }
+        if ((k = menu(n, s_nkept)) < 0) break;
+        GenSet g; if (gen_decode(s_kept[k].code, &g)) { s_gs = g; kartfile(true); }
+        front_open(F_BUILD); s_sel = GB_PLAY;
+        break; }
     case F_OPTIONS: {
         static const int MAX[OPT_COUNT] = { 3, 5, 2, 2, 1, 1, 100, 100, 1, 1, 2, 1, 1, 2, 2, 0 };
         k = menu(n, opts() + 1); if (k >= 0 && k == opts()) k = OPT_COUNT;
@@ -723,7 +907,7 @@ int front_step(World *w, const Nav *n, float dt)
     case F_DONE:
         if (!(n->ok || n->start) || s_t < .6f) break;
         if (g_game.kind == G_CAMPAIGN) { front_open(F_WORLD); break; }
-        g_game.carry = 0; memset(g_game.m, 0, sizeof g_game.m); s_page = g_game.kind == G_TRAINING ? 4 : s_page & 3; front_open(F_LIST);
+        g_game.carry = 0; memset(g_game.m, 0, sizeof g_game.m); s_page = g_game.kind == G_TRAINING ? 4 : s_page & 3; front_open(listpage()); if (s_scr == F_BUILD) s_sel = GB_PLAY;
         break;
     case F_OUTRO:
         if (n->back) front_open(F_TITLE);
@@ -769,7 +953,7 @@ static void squeezed(const Font *f, const char *t, int x, int y, int w, const ui
     if (n <= w || n + 8 > s_w || x < 0 || x + w > s_w) { put(f, t, x, y, pal, 256); return; }
     static uint32_t keep[CWMAX * 64], line[CWMAX * 64];
     for (int j = 0; j < h && j < 64 && y - 6 + j < s_h; j++) { memcpy(keep + j * CWMAX, s_c + (y - 6 + j) * s_w, (size_t)s_w * 4); memset(s_c + (y - 6 + j) * s_w, 0, (size_t)s_w * 4); }
-    put(f, t, 0, y, pal, 256);
+    put(f, t, 0, y, pal, 256); if (s_nplace) { s_place[s_nplace - 1].x = x; s_place[s_nplace - 1].w = w; }
     for (int j = 0; j < h && j < 64 && y - 6 + j < s_h; j++) {
         uint32_t *row = s_c + (y - 6 + j) * s_w;
         memcpy(line, row, (size_t)s_w * 4); memcpy(row, keep + j * CWMAX, (size_t)s_w * 4);
@@ -901,16 +1085,18 @@ static void report(int n, int y)                                /* the panel wit
     char t[80]; snprintf(t, sizeof t, "%s%s", tr(g_game.seen[n] ? "RAUM KOMPROMITTIERT" : "RAUM NICHT KOMPROMITTIERT"), n != g_game.place && !linked(g_game.place, n) ? tr(" - AUSSER REICHWEITE") : "");
     mid(TWICE, t, s_w / 2, y + 78, g_game.seen[n] ? BLUE : GOLD, 256);
 }
-static void placename(int kind, int n, char *o, size_t size)
+static void placename(const Slotinfo *q, char *o, size_t size)
 {
+    const int kind = q->kind, n = q->place;
     o[0] = 0;
+    if (kind == G_BUILD) { GenSet g; if (gen_decode(q->code, &g)) snprintf(o, size, "%s", tr(gen_value(&g, GS_PLACE))); return; }
     if (kind != G_CAMPAIGN) { for (int a = 0; a < 5; a++) for (int b = 0; b < 6; b++) if (LIST[a].e[b].name && LIST[a].e[b].map == n) snprintf(o, size, "%s", tr(LIST[a].e[b].name)); return; }
     place(n);
     for (int k = 61; k < 190; k++) if (s_rec[k] >= 'A' && s_rec[k] <= 'Z') { int m = 0; char u[200]; while (m < 64 && s_rec[k + m] >= 32 && s_rec[k + m] < 240 && s_rec[k + m] != '~') m++; latin(s_rec + k, m, u); char *d = strstr(u, ". "); snprintf(o, size, "%.80s", d ? d + 2 : u); return; }
 }
 static void slots(void)
 {
-    static const char *const K[4] = { "Test", "Operation", "Kurz-Action", "Training" };
+    static const char *const K[5] = { "Test", "Operation", "Kurz-Action", "Training", "Kartenbaukasten" };
     bool world = s_from == F_WORLD;
     int x = s_w / 2 - 300, y0 = lim((s_h - FOOT - 54 - 6 * 43 - world * 44) / 2, 0, 999);
     char t[120], nm[90];
@@ -927,8 +1113,8 @@ static void slots(void)
         if (on) box(x, y, 600, 40, 0xFFDFCC);
         snprintf(t, sizeof t, tr(i ? "Platz %d" : "Automatisch%.0d"), i); put(&s_low, t, x + 8, y + 3, on ? WHITE : BLUE, 256);
         if (!q->on) { put(&s_low, "leer", x + 150, y + 3, BLUE, 160); continue; }
-        snprintf(t, sizeof t, "%s%s", tr(K[q->kind & 3]), q->inside ? tr(", im Einsatz") : ""); put(&s_low, t, x + 150, y + 3, WHITE, 256);
-        placename(q->kind, q->place, nm, sizeof nm); put(&s_low, nm, x + 150, y + 21, GOLD, 256);
+        placename(q, nm, sizeof nm); if (q->kind == G_BUILD) snprintf(t, sizeof t, "%s", nm); else snprintf(t, sizeof t, "%s%s", tr(K[lim(q->kind, 0, 4)]), q->inside ? tr(", im Einsatz") : "");
+        put(&s_low, t, x + 150, y + 3, WHITE, 256); put(&s_low, q->kind == G_BUILD ? q->code : nm, x + 150, y + 21, GOLD, 256);          /* a built map: its place and its code */
         snprintf(t, sizeof t, tr("Einsätze: %d"), q->missions); put(&s_low, t, x + 8, y + 21, BLUE, 256);
         for (int k = 0; k < 4; k++) for (int b = 0; b < 36; b++) for (int a = 0; a < 48; a++) {
             const Img *g = &s_small[1 + q->team[k]]; int X = x + 396 + k * 50 + a, Y = y + 2 + b;
@@ -1022,9 +1208,93 @@ static void results(const World *w, int cy)
     if (g_game.kind == G_CAMPAIGN || first < 0) return;
     data_charname(g_game.team[first], nm, true); snprintf(t, sizeof t, tr("T.B.S. gratuliert %s und bedauert die weniger erfolgreichen ..."), nm); mid(&s_low, t, s_w / 2, cy + 96, GOLD, 256);
 }
+static const Font *headline(int w)                              /* the letters for the names of places: the wide ones if every name fits */
+{
+    for (int p = 0; p < PLACES; p++) if (width(&s_wide, GEN_PLACES[p / 3][p % 3]) > w) return &s_mid;
+    return &s_wide;
+}
+static int s_viewat[4];                                         /* where the map lies on the page (tests) */
+static void builder(void)                                       /* on the left the sliders, on the right what one gets: the place, its mission, and the map from above */
+{
+    static const uint32_t COL[GP_START + 1] = { 0, 0x221A16, 0x5A6470, 0x98A4B0, 0xA0602C, 0xD09050, 0x2C8CD8, 0x70B8C8, 0x2E8A3A, 0xFFFFFF };
+    static const struct { uint8_t kind, also; const char *t; } KEY[] = { { GP_START, GP_START, "Start" }, { GP_STAIR, GP_STAIR, "Treppe" }, { GP_DOOR, GP_DOOR, "Tür" }, { GP_WATER, GP_HIGHWATER, "Wasser" }, { GP_TREE, GP_TREE, "Baum" } };      /* what the colours mean, as far as they are to be seen */
+    enum { HEAD = 24, NAME = 46, STEP = 18, KEYS = 5, SQUARE = 10 };
+    const int rows = GB_ROWS, room = s_h - FOOT - 10, pitch = lim((room - HEAD - 4) / rows, 18, 32), high = HEAD + rows * pitch + 4, y0 = lim((room - high) / 2, 0, 999) + 4;
+    const int all = lim(s_w - 28, 612, 900), left = all < 760 ? 268 : 340, x = (s_w - all) / 2, rx = x + left + 16, rw = all - left - 16;
+    char t[80]; GenSet g; int text = 0, there = 0, keyw = 0, keysum = 0; bool see[KEYS];
+    put(&s_low, "Kartenbaukasten", x + 2, y0, SOFT, 256);
+    for (int i = 0; i < rows; i++) {
+        const bool on = i == s_sel; const int y = y0 + HEAD + i * pitch + (i >= GEN_SLIDERS) * 4, ty = y + (pitch - 17) / 2;
+        const char *name = i < GEN_SLIDERS ? GEN_NAMES[ROW[i]] : i == GB_CODE ? "Code" : i == GB_DICE ? "Würfeln" : i == GB_ALL ? "Alles würfeln" : i == GB_KEEP ? "Merken" : i == GB_LIST ? t : "Spielen",
+            *value = i < GEN_SLIDERS ? gen_value(&s_gs, ROW[i]) : i == GB_CODE ? front_gencode() : i == GB_DICE ? "gleicher Ort" : i == GB_ALL ? "anderer Ort" : "";
+        snprintf(t, sizeof t, tr("Gemerkte Karten (%d)"), s_nkept);
+        fill(x, y, left, pitch - 2, i == GB_PLAY ? on ? 0x7A5424 : 0x2A1A0C : on ? 0x6A4420 : 0x1A1008, 220); hot(x, y, left, pitch, H_PICK, i);
+        if (on) box(x, y, left, pitch - 2, 0xFFDFCC);
+        put(&s_low, name, x + 10, ty, on ? WHITE : i == GB_PLAY ? GOLD : BLUE, 256); if (*value) right(&s_low, value, x + left - 10, ty, i > GB_CODE ? SOFT : GOLD, 256);
+    }
+    for (int p = 0; p < PLACES; p++) { g = s_gs; g.v[GS_ENV] = (uint8_t)(p / 3); g.v[GS_PLACE] = (uint8_t)(p % 3); const int n = lines(&s_low, gen_brief(&g), 0, 0, rw, STEP, NULL, false); if (n > text) text = n; }      /* room for the longest one, so that the map stays where it is */
+    squeezed(headline(rw), gen_value(&s_gs, GS_PLACE), rx, y0 - 4, rw, CHROME);
+    lines(&s_low, gen_brief(&s_gs), rx, y0 + NAME, even(&s_low, gen_brief(&s_gs), rw), STEP, WHITE, false);
+    for (int k = 0; k < KEYS; k++) { see[k] = false; for (int i = 0; i < 23 * 23; i++) see[k] |= s_view[i] == KEY[k].kind || s_view[i] == KEY[k].also; const int n = width(&s_low, KEY[k].t) + SQUARE + 4; if (n > keyw) keyw = n; if (see[k]) { there++; keysum += n; } }
+    const int top = y0 + NAME + text * STEP + 8, bottom = y0 + high - 2, beside = lim(lim(rw - 78, 0, bottom - top - 8) / 23, 5, 18), under = lim(lim(rw - 8, 0, bottom - top - 8 - 22) / 23, 5, 18);        /* the meaning of the colours stands where it costs the map least */
+    const bool side_ = beside >= under && rw - beside * 23 - 16 >= keyw; const int cell = side_ ? beside : under, side = cell * 23, mx = rx + 4 + (side_ ? 0 : (rw - 8 - side) / 2), my = top + 4;
+    fill(mx - 4, my - 4, side + 8, side + 8, 0x0C0804, 240); box(mx - 4, my - 4, side + 8, side + 8, 0x604838);
+    s_viewat[0] = mx; s_viewat[1] = my; s_viewat[2] = side; s_viewat[3] = bottom;
+    if (!s_gsok) { mid(&s_low, "Karte ließ sich nicht bauen", mx + side / 2, my + side / 2 - 8, GOLD, 256); return; }
+    for (int y = 0; y < 23; y++) for (int x_ = 0; x_ < 23; x_++) { const int k = s_view[y * 23 + x_]; if (k && k <= GP_START) fill(mx + x_ * cell, my + y * cell, cell - 1, cell - 1, COL[k], 255); }
+    const int gap = there > 1 ? lim((rw - keysum) / (there - 1), 4, 16) : 0; int kx = side_ ? mx + side + 12 : rx + (rw - keysum - gap * (there - 1)) / 2, ky = side_ ? my : my + side + 8;
+    for (int k = 0; k < KEYS; k++) {
+        if (!see[k]) continue;
+        fill(kx, ky + 1, SQUARE, SQUARE, COL[KEY[k].kind], 255); const int e = put(&s_low, KEY[k].t, kx + SQUARE + 4, ky, SOFT, 256);
+        if (side_) ky += STEP + 3; else kx = e + gap;
+    }
+}
+static void codepad(bool pad)                                    /* typing a code with a controller or a finger */
+{
+    const int cy = s_h / 2; const size_t z = strlen(s_gin);
+    mid(&s_mid, "Code eingeben", s_w / 2, cy - 180, CHROME, 200);
+    for (int i = 0; i < 10; i++) {
+        const int x = s_w / 2 - 230 + i * 44 + (i > 4) * 20; char d[2] = { i < (int)z ? s_gin[i] : 0, 0 };
+        fill(x, cy - 124, 38, 34, 0x1A1008, 230); box(x, cy - 124, 38, 34, i == (int)z ? 0xFFDFCC : 0x604838);
+        if (*d) mid(&s_low, d, x + 19, cy - 115, GOLD, 256); else if (i == (int)z && fmodf(s_t, 1) < .5f) mid(&s_low, "_", x + 19, cy - 115, WHITE, 256);
+        if (i == 4) mid(&s_low, "-", x + 48, cy - 115, SOFT, 256);
+    }
+    for (int k = 0; k < 32; k++) {
+        const int x = s_w / 2 - 280 + k % 8 * 70, y = cy - 66 + k / 8 * 44; const bool on = k == s_sel && !(g_touch && !pad); char d[12];
+        if (k == 31) snprintf(d, sizeof d, "%s", tr("löschen")); else { d[0] = GENABC[k]; d[1] = 0; }
+        const Font *f = k == 31 && width(&s_low, d) > 56 ? TWICE : &s_low;            /* the word has to fit on the key */
+        fill(x, y, 64, 38, on ? 0x6A4420 : 0x1A1008, 225); box(x, y, 64, 38, on ? 0xFFDFCC : 0x604838); mid(f, d, x + 32, y + (38 - f->h * f->tall) / 2, on ? WHITE : SOFT, 256); hot(x, y, 64, 38, H_PICK, k);
+    }
+    mid(&s_low, "Zehn Zeichen, ohne 0, O, 1, I und L.", s_w / 2, cy + 116, BLUE, 256);
+}
+static void keptlist(void)
+{
+    const int rows = lim((s_h - FOOT - 70) / 26, 3, 14), first = lim(s_sel - rows / 2, 0, s_nkept > rows ? s_nkept - rows : 0), x = s_w / 2 - 290, y0 = lim((s_h - FOOT - 50 - rows * 26) / 2, 0, 999);
+    mid(&s_mid, "Gemerkte Karten", s_w / 2, y0, CHROME, 256);
+    for (int i = first; i < s_nkept && i < first + rows; i++) {
+        const bool on = i == s_sel; const int y = y0 + 48 + (i - first) * 26;
+        fill(x, y, 500, 24, on ? 0x6A4420 : 0x1A1008, 220); if (on) box(x, y, 500, 24, 0xFFDFCC); hot(x, y, 500, 26, H_PICK, i);
+        put(&s_low, s_kept[i].name, x + 10, y + 4, on ? WHITE : BLUE, 256); right(&s_low, s_kept[i].code, x + 490, y + 4, GOLD, 256);
+        fill(x + 506, y, 74, 24, 0x1A1008, 220); box(x + 506, y, 74, 24, 0x604838); mid(&s_low, "löschen", x + 543, y + 4, SOFT, 256); hot(x + 506, y, 74, 26, H_DEL, i);
+    }
+}
+static void genbrief(int cy)                                     /* a built map has no report of the original: the place, what is to be done there, and how it was set */
+{
+    char c[GEN_CODE]; const char *brief = gen_brief(&g_genset), *name = gen_value(&g_genset, GS_PLACE);
+    const int w = even(&s_low, brief, 560), n = lines(&s_low, brief, 0, 0, w, 20, NULL, false), high = 60 + n * 20 + 38 + 100, x = s_w / 2 - 320, y = cy - high / 2 - 8;
+    bars(100); fill(x, y, 640, high, 0x140C06, 225); box(x, y, 640, high, 0x9BCDDF);
+    const Font *f = headline(600); mid(f, name, s_w / 2, y + 8, CHROME, 256);
+    lines(&s_low, brief, s_w / 2 - w / 2, y + 60, w, 20, WHITE, true);
+    mid(&s_low, "Findet den Ausgang. Alle müssen hinaus.", s_w / 2, y + 60 + n * 20 + 8, GOLD, 256);
+    gen_encode(&g_genset, c); fill(x + 20, y + 60 + n * 20 + 34, 600, 1, 0x604838, 255);
+    for (int i = 0; i < GEN_SLIDERS; i++) {                      /* smaller, for those who want to know: every slider but the place, and the code */
+        const int k = i == GEN_SLIDERS - 1 ? -1 : ROW[i + (i > 0)], X = x + 80 + i % 4 * 160, Y = y + 60 + n * 20 + 42 + i / 4 * 44;
+        mid(TWICE, k < 0 ? "Code" : GEN_NAMES[k], X, Y, BLUE, 200); mid(&s_low, k < 0 ? c : gen_value(&g_genset, k), X, Y + 17, SOFT, 256);
+    }
+}
 void front_draw(const World *w, int W, int H, bool pad)
 {
-    static const char *const TITLE[6] = { "Weiterspielen", "Neues Spiel starten", "Spiel laden", "Testgelände", "Optionen", "Beenden" }, *const PLAYERS[4] = { "Ein Spieler", "Zwei Spieler", "Drei Spieler", "Vier Spieler" }, *const KIND[4] = { "Vollständige Operation", "Kurz-Action-Spiel", "Training", "Im Netzwerk mitspielen" },
+    static const char *const TITLE[6] = { "Weiterspielen", "Neues Spiel starten", "Spiel laden", "Testgelände", "Optionen", "Beenden" }, *const PLAYERS[4] = { "Ein Spieler", "Zwei Spieler", "Drei Spieler", "Vier Spieler" }, *const KIND[5] = { "Vollständige Operation", "Kurz-Action-Spiel", "Training", "Kartenbaukasten", "Im Netzwerk mitspielen" },
         *const PAUSE[9] = { "Weiterspielen", "Steuerung", "Spiel speichern", "Spiel laden", "Optionen", "Wer spielt wen?", "Nochmals versuchen", "Einsatz abbrechen", "Hauptmenü" }, *const SHORT[4] = { "Weiterspielen", "Steuerung", "Optionen", "Hauptmenü" },
         *const AGAIN[3] = { "Nochmals versuchen", "Spiel laden", "Hauptmenü" };
     const char *OK = pad ? "A" : tr(g_touch ? "Tippen" : "Enter"), *BACK = pad ? "B" : tr(g_touch ? "Zurück-Geste" : "Esc");
@@ -1034,7 +1304,7 @@ void front_draw(const World *w, int W, int H, bool pad)
     s = fmaxf(s, fmaxf((float)W / CWMAX, (float)H / CHMAX));
     s_w = (int)(W / s + .01f); s_h = (int)(H / s + .01f); s_s = s; s_ox = (int)(W - s_w * s) / 2; s_oy = (int)(H - s_h * s) / 2; s_nhot = 0;
     int cy = s_h / 2;
-    memset(s_c, 0, (size_t)s_w * s_h * 4);
+    memset(s_c, 0, (size_t)s_w * s_h * 4); s_nsaid = 0; *s_said = 0; s_nplace = 0;
     if (!front_behind() && !(scr == F_SLOTS && s_from == F_PAUSE)) fill(0, 0, s_w, s_h, 0, 255);
     else fill(0, 0, s_w, s_h, 0x100804, scr == F_PAUSE ? 170 : scr == F_OPTIONS ? 90 : scr == F_KEYS ? 120 : scr == F_WHO ? 150 : 235);
     switch (scr) {
@@ -1044,10 +1314,10 @@ void front_draw(const World *w, int W, int H, bool pad)
         bars(256); put(&s_wide, "Super", tx, cy - 152, CHROME, 256); put(&s_big, WORD, tx + sw + 10, cy - 168, CHROME, 256);
         mid(&s_low, "Ein DMA-Design-Spiel von Scott Johnston, 1993 Psygnosis", s_w / 2, cy - 98, SOFT, 256);
         if (s_goslot < 0) items(TITLE + 1, 5, cy - 70, 44); else items(TITLE, 6, cy - 76, 40);
-        if (s_goslot >= 0 && !s_sel) { char nm[90]; placename(s_go.kind, s_go.place, nm, sizeof nm); snprintf(t, sizeof t, tr("%s: weiter mit %s%s%s"), OK, tr(s_go.kind == G_CAMPAIGN ? "der Operation" : s_go.kind == G_ACTION ? "der Kurz-Action" : "dem Training"), *nm ? ", " : "", nm); }
+        if (s_goslot >= 0 && !s_sel) { char nm[90]; placename(&s_go, nm, sizeof nm); snprintf(t, sizeof t, tr("%s: weiter mit %s%s%s"), OK, tr(s_go.kind == G_CAMPAIGN ? "der Operation" : s_go.kind == G_ACTION ? "der Kurz-Action" : s_go.kind == G_BUILD ? "dem Kartenbaukasten" : "dem Training"), *nm ? ", " : "", nm); }
         else snprintf(t, sizeof t, tr("%s: auswählen"), OK);
         break; }
-    case F_KIND: bars(150); mid(&s_mid, "Spielart auswählen", s_w / 2, cy - 160, CHROME, 200); items(KIND, 4, cy - 76, 46); snprintf(t, sizeof t, tr("%s: auswählen     %s: zurück"), OK, BACK); break;
+    case F_KIND: bars(150); mid(&s_mid, "Spielart auswählen", s_w / 2, cy - 160, CHROME, 200); items(KIND, 5, cy - 92, 44); snprintf(t, sizeof t, tr("%s: auswählen     %s: zurück"), OK, BACK); break;
     case F_LIST: {
         const char *T[6]; int c = listed(s_page);
         for (int i = 0; i < c; i++) T[i] = LIST[s_page].e[i].name;
@@ -1086,6 +1356,11 @@ void front_draw(const World *w, int W, int H, bool pad)
         }
         break;
     case F_BRIEF: {
+        if (g_game.dest == GEN_MAP) {
+            genbrief(cy);
+            if (g_touch && !pad) snprintf(t, sizeof t, tr("%s: Einsatz beginnen     %s: zurück"), OK, BACK); else snprintf(t, sizeof t, tr("%s: Einsatz beginnen     %s: wer spielt wen     %s: zurück"), OK, pad ? "X" : tr("Rücktaste"), BACK);
+            break;
+        }
         int no = g_game.dest ? rec(g_game.dest)[527] : 0;
         if (no != s_picno) {
             char f[40]; Blob b;
@@ -1145,6 +1420,9 @@ void front_draw(const World *w, int W, int H, bool pad)
         if (s_from != F_PAUSE) bars(90);
         options(); snprintf(t, sizeof t, tr(g_touch && !pad ? "Antippen: ändern     %s: zurück" : "links, rechts: ändern     %s: zurück"), BACK);
         break;
+    case F_BUILD: bars(90); builder(); if (g_touch && !pad) snprintf(t, sizeof t, tr("Antippen: ändern, auswählen     %s: zurück"), BACK); else snprintf(t, sizeof t, tr("links, rechts: ändern   %s: auswählen   %s: würfeln   %s: zurück"), OK, pad ? "Y" : tr("Leertaste"), BACK); break;
+    case F_GENCODE: bars(90); codepad(pad); if (g_touch && !pad) snprintf(t, sizeof t, tr("Zeichen antippen     %s: zurück"), BACK); else snprintf(t, sizeof t, tr("Zeichen wählen     %s: setzen     %s: löschen     %s: zurück"), OK, pad ? "X" : tr("Rücktaste"), BACK); break;
+    case F_GENLIST: bars(90); keptlist(); if (g_touch && !pad) snprintf(t, sizeof t, tr("Antippen: übernehmen     %s: zurück"), BACK); else snprintf(t, sizeof t, tr("%s: übernehmen     %s: löschen     %s: zurück"), OK, pad ? "X" : tr("Rücktaste"), BACK); break;
     case F_SLOTS: if (s_from != F_PAUSE) bars(90); slots(); snprintf(t, sizeof t, tr("%s: auswählen     %s: zurück"), OK, BACK); break;
     }
     if (!g_me && scr != F_WHO) snprintf(t, sizeof t, "%s", tr("Die Anmeldung ist vorbei. Im Einsatz bekommst du eine freie Figur."));

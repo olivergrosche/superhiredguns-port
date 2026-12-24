@@ -61,7 +61,7 @@
 #define SDL_GetMouseState hg_GetMouseState
 #define SDL_SetWindowMinimumSize hg_SetWindowMinimumSize
 #define SDL_SetWindowSize hg_SetWindowSize
-enum { SDLK_x = 'x', SDLK_PLUS = '+', SDLK_MINUS = '-', SDLK_HOME = 0x4000004A };
+enum { SDLK_x = 'x', SDLK_PLUS = '+', SDLK_HOME = 0x4000004A };
 #define SDL_HINT_WINDOWS_DPI_AWARENESS "SDL_WINDOWS_DPI_AWARENESS"
 #define SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"
 void SDL_SetHint(const char *name, const char *value); void SDL_GL_SetAttribute(int a, int v); void SDL_GetWindowSize(SDL_Window *w, int *a, int *b); void SDL_GL_DeleteContext(SDL_GLContext c);

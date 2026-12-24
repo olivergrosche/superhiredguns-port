@@ -1,4 +1,4 @@
-/* paints every menu page into pictures, without a window: seiten.exe <daten> <breite> <hoehe> <ausgabe> <ordner der spielstaende> [0 = English]; built with world.c, data.c, text.c, monster.c, orders.c, gear.c, block.c, items.c, win.c, sound.c and -Isrc */
+/* paints every menu page into pictures, without a window: seiten.exe <daten> <breite> <hoehe> <ausgabe> <ordner der spielstaende> [0 = English] [1 = all places of the map builder too, 60-94]; built with world.c, data.c, text.c, monster.c, orders.c, gear.c, block.c, items.c, win.c, sound.c, gen.c, net.c, wan.c, sync.c and -Isrc (wan.c wants hg_https() of the system: on the Mac and Linux a stub that returns 0 will do) */
 #include "front.c"
 static const char *s_out; static int s_k;
 void gfx_panel(int slot, const Panel *p, float x, float y, float sf, int W, int H)
@@ -10,6 +10,20 @@ void gfx_panel(int slot, const Panel *p, float x, float y, float sf, int W, int 
 }
 static World w;
 static void page(int k, int W, int H, bool pad) { s_k = k; front_draw(&w, W, H, pad); }
+static int s_bad;
+static void built(int k, int W, int H, bool pad)                /* a page of the map builder: no text on another one, none over the rim or into the map */
+{
+    page(k, W, H, pad);
+    for (int i = 0; i < s_nplace; i++) {
+        const int x = s_place[i].x, y = s_place[i].y, r = x + s_place[i].w, b = y + s_place[i].h - 2, n = (int)strcspn(s_place[i].t, "\n");
+        if (x < 2 || y < 0 || r > s_w - 2 || y + s_place[i].h > s_h + 2) { printf("Bild %d: am Rand: %.*s\n", k, n, s_place[i].t); s_bad++; }
+        for (int j = 0; j < i; j++) if (x < s_place[j].x + s_place[j].w + 3 && s_place[j].x < r + 3 && y < s_place[j].y + s_place[j].h - 2 && s_place[j].y < b) { printf("Bild %d: uebereinander: %.*s / %.*s\n", k, n, s_place[i].t, (int)strcspn(s_place[j].t, "\n"), s_place[j].t); s_bad++; }
+        if (s_scr == F_BUILD && s_gsok && x < s_viewat[0] + s_viewat[2] + 4 && r > s_viewat[0] - 4 && y < s_viewat[1] + s_viewat[2] + 4 && b > s_viewat[1] - 4) { printf("Bild %d: in der Karte: %.*s\n", k, n, s_place[i].t); s_bad++; }
+        if (s_scr == F_SLOTS && x == s_w / 2 - 150 && r > s_w / 2 + 94) { printf("Bild %d: unter den Gesichtern: %.*s\n", k, n, s_place[i].t); s_bad++; }
+    }
+    if (s_scr == F_BUILD && (s_viewat[1] + s_viewat[2] > s_h - FOOT || s_viewat[2] < 23 * 7)) { printf("Bild %d: Karte %d gross bei %d\n", k, s_viewat[2], s_viewat[1]); s_bad++; }
+}
+static void slotted(int i, int p) { s_slot[i] = (Slotinfo){ .on = true, .kind = G_BUILD, .place = GEN_MAP, .inside = i & 1, .team = { 1, 2, 6, 7 } }; gen_encode(&(GenSet){ { (uint8_t)(p / 3), 1, 1, (uint8_t)(p % 3), 1, 1, 1, 1 }, (uint32_t)p }, s_slot[i].code); }
 int main(int ac, char **av)
 {
     const int W = atoi(av[2]), H = atoi(av[3]); s_out = av[4];
@@ -36,5 +50,16 @@ int main(int ac, char **av)
     s_scr = F_KEYS; s_from = F_PAUSE; page(19, W, H, false); s_scr = F_TITLE; hint("Gespeichert"); page(20, W, H, false);
     g_netlocal = true; front_open(F_NET); page(21, W, H, false); net_open(); snprintf(s_ip, sizeof s_ip, "192.168.0.10"); s_sel = 1; s_t = .1f; page(22, W, H, false); net_close(); front_open(F_NETWAIT); page(23, W, H, false);
     for (int c = 0; c < 12; c++) { s_scr = F_TEAM; s_note = 0; s_n = 2; s_cur = c + 1; s_roll = c + 1; page(30 + c, W, H, c & 1); }
-    return 0;
+    g_lang = ac > 6 ? atoi(av[6]) : 1; g_game.kind = G_BUILD;                                 /* the map builder */
+    front_open(F_KIND); s_sel = 3; page(50, W, H, false);
+    s_gsin = true; s_gs = (GenSet){ { 1, 1, 1, 0, 1, 1, 1, 1 }, 4711 };                       /* never the settings of the player */
+    front_open(F_BUILD); s_sel = 1; built(51, W, H, false); s_sel = GB_PLAY; built(52, W, H, true); g_touch = true; built(53, W, H, false); g_touch = false;
+    front_open(F_GENCODE); snprintf(s_gin, sizeof s_gin, "47C6Z"); s_sel = 12; s_t = .2f; built(54, W, H, true);
+    for (s_nkept = 0; s_nkept < 18; s_nkept++) { const GenSet was = s_gs; s_gs.seed = (uint32_t)(4711 + s_nkept); setplace(s_nkept % PLACES); gen_encode(&s_gs, s_kept[s_nkept].code); keepname(s_kept[s_nkept].name, sizeof s_kept[0].name); s_gs = was; }
+    s_scr = F_GENLIST; s_sel = 9; built(55, W, H, false);
+    gen_build(&s_gs); g_game.dest = GEN_MAP; s_scr = F_BRIEF; s_t = 5; built(56, W, H, false);
+    for (int i = 0; i < 6; i++) slotted(i, i * 7 % 15);
+    s_scr = F_SLOTS; s_from = F_TITLE; s_saving = false; s_sel = 1; built(57, W, H, false); s_go = s_slot[1]; s_goslot = 6; s_scr = F_TITLE; s_sel = 0; page(58, W, H, false);
+    for (int p = 0; p < PLACES && ac > 7; p++) { setplace(p); for (int i = 1; i < GEN_SLIDERS; i++) if (i != GS_PLACE) s_gs.v[i] = (uint8_t)((p + i) % 3); front_open(F_BUILD); s_sel = p % GB_ROWS; built(60 + p, W, H, p & 1); g_game.dest = GEN_MAP; s_scr = F_BRIEF; s_t = 5; built(80 + p, W, H, p & 1); }          /* every place */
+    printf("Kartenbaukasten: %d Fehler\n", s_bad); return s_bad > 0;
 }

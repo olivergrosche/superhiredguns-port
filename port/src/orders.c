@@ -294,7 +294,8 @@ void order_changed(World *w, int was, int now)                   /* another char
 
 /* ---------------------------------------------------------------- what they do */
 static float mid(const World *w, const Monster *m) { const Sprite *q = &w->L.spr[S_MON + m->kind * 4]; return q->w ? (q->oz + q->ch * .5f) * FIGS : .42f; }       /* middle of its picture */
-static bool sees(const World *w, const Char *c, const Monster *m) { return ray_free(w, c->x, c->y, c->z + EYEH, m->x, m->y, m->z + mid(w, m)); }
+static bool sees(const World *w, const Char *c, const Monster *m)       /* the quick look first; it steps over edges, pillars and doors, and a companion would fire at them for ever */
+{ return ray_free(w, c->x, c->y, c->z + EYEH, m->x, m->y, m->z + mid(w, m)) && shot_free(w, c->x, c->y, c->z + EYEH, m->x, m->y, m->z + mid(w, m)); }
 /* turns to the nearest monster in sight, fires, reloads, takes another gun when the rounds are gone and heals */
 /* Companions need a moment before they fire at something they have just seen, so that the player gets the first shot. They take aim meanwhile. */
 static struct { int foe; float from, last; } s_spot[4];
@@ -338,6 +339,7 @@ static void fight(World *w, int i, float dt)
             if (k != i && !f->dead && l > 0 && l < d && fabsf(fx * dy - fy * dx) / d < .34f && fabsf(f->z - c->z) < .9f) clear = false;
         }
         for (int k = 0; k < 4 && clear && burns; k++) { const Char *f = &w->ch[k]; if (!f->dead && hypotf(hypotf(f->x - best->x, f->y - best->y), f->z - best->z) < 3.2f) clear = false; }      /* a grenade would hurt friends around the target as well */
+        if (clear) { const float cp = cosf(c->pitch) * d; clear = shot_free(w, c->x, c->y, c->z + EYEH, c->x + sinf(c->yaw) * cp, c->y - cosf(c->yaw) * cp, c->z + EYEH + sinf(c->pitch) * d); }      /* still turning: not into the edge beside it */
         if (t[254] == 15 && d > 2.2f) clear = false;
         in.fire = clear && !calm && (c->series > 0 || (int)(w->time * 3 + i) % 2 == 0);
         if (!c->hand.ammo && !c->reload && !item_reserve(c)) items_rearm(c);

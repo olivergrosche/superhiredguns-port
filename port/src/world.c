@@ -1,5 +1,6 @@
 /* World of the test program: free movement on the original grid, doors, lifts, switches, shots, particles, light volume. */
 #include "world.h"
+#include "gen.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -381,7 +382,7 @@ void blood(World *w, float x, float y, float z, int n, int c0, int c1)
 void hatch(World *w, int cell)           /* closed egg = object 0, open egg = object 1 */
 {
     uint32_t c = w->L.c[cell];
-    if ((c & M_AUX) != C_AUX || w->L.style == 4) return;
+    if ((c & M_AUX) != C_AUX || !hatches(&w->L)) return;
     if (w->L.c2[cell] >> 20 != 0xffd && !mon_add(w, w->L.c2[cell] >> 12 & 255, cell)) return;       /* 0xffd = an empty one */
     setc(w, cell, c | 1u << 28);
     blood(w, cell % AREA % MW + .5f, cell % AREA / MW + .5f, cell / AREA + .3f, 50, 8, 7);
@@ -885,6 +886,16 @@ static bool clear_to(const World *w, float x, float y, float z, float dx, float 
     for (float k = .04f; k < t - .05f; k += .04f) if (solidpt(w, x + dx * k, y + dy * k, z + dz * k)) return false;
     return true;
 }
+bool shot_free(const World *w, float x0, float y0, float z0, float x1, float y1, float z1)      /* would a round get there? the same small steps and the same things in the way as in shoot() */
+{
+    const float dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, d = sqrtf(dx * dx + dy * dy + dz * dz) + 1e-6f;
+    for (float t = .02f; t < d - .16f; t += .02f) {
+        const float x = x0 + dx * t / d, y = y0 + dy * t / d, z = z0 + dz * t / d;
+        const uint32_t k = cellat(w, (int)floorf(x), (int)floorf(y), (int)floorf(z));
+        if (border(k) || solidpt(w, x, y, z) || (blk(k) == B_SCENERY && hypotf(x - floorf(x) - .5f, y - floorf(y) - .5f) < .09f)) return false;
+    }
+    return true;
+}
 #define EGGR .27f                                /* closed eggs: as wide and high as their picture */
 #define EGGH .55f
 void shoot(World *w, int who, float spread, float damage, int col, int round)
@@ -926,7 +937,7 @@ void shoot(World *w, int who, float spread, float damage, int col, int round)
             const float d = (m->z + (q->oz + q->ch * .7f) * FIGS - ez) / t;
             if (clear_to(w, ex, ey, ez, dx, dy, d, t)) { tm = t; hm = i; down = d; }
         }
-        for (int z = (int)floorf(c->z + .3f), cell = z * AREA; w->human[who] && w->L.style != 4 && cell < (z + 1) * AREA; cell++) {    /* the same with closed eggs ($156ca); stray rounds of companions open none */
+        for (int z = (int)floorf(c->z + .3f), cell = z * AREA; w->human[who] && hatches(&w->L) && cell < (z + 1) * AREA; cell++) {    /* the same with closed eggs ($156ca); stray rounds of companions open none */
             if ((w->L.c[cell] & M_AUX) != C_AUX) continue;
             const float X = cell % AREA % MW + .5f - ex, Y = cell % AREA / MW + .5f - ey, t = (X * dx + Y * dy) / (dx * dx + dy * dy + 1e-6f);
             if (t < .1f || t > tm || ez + dz * t - z < EGGH || hypotf(dx * t - X, dy * t - Y) >= EGGR) continue;
@@ -975,7 +986,7 @@ void shoot(World *w, int who, float spread, float damage, int col, int round)
         uint32_t k = w->L.c[idx3(ix, iy, iz)];
         if (border(k)) return;
         float ax = hypotf(x - ix - .5f, y - iy - .5f);
-        if ((k & M_AUX) == C_AUX && w->L.style != 4 && ax < EGGR && z - iz < EGGH) { hatch(w, idx3(ix, iy, iz)); return; }
+        if ((k & M_AUX) == C_AUX && hatches(&w->L) && ax < EGGR && z - iz < EGGH) { hatch(w, idx3(ix, iy, iz)); return; }
         bool in = (k & C_WATER) && z - iz < WATERH[WATERT(k)];
         if (in != wet && !solidpt(w, x, y, z)) { wet = in; if (in ? !plop : dz > 0) splash(w, x, y, z, t, casing); plop = true; }      /* once on the way in, however the bottom is stepped */
         if (blk(k) == B_SCENERY && ax < .09f) { sparks(w, ox, oy, oz, -dx, -dy, 0, 6); impact(w, ox, oy, oz, col); return; }
@@ -1806,6 +1817,11 @@ int main(int ac, char **av)
     char b[160];
     w.follow = true;
     if (ac < 2 || !data_init(av[1])) { puts(g_err); return 1; }
+    if (getenv("KARTE")) {                                              /* a map of the builder as number 99 (GEN_MAP) */
+        GenSet gs;
+        if (!gen_decode(getenv("KARTE"), &gs) || !gen_build(&gs)) { printf("KARTE=%s: %s\n", getenv("KARTE"), g_err); return 1; }
+        data_extra(GEN_MAP);
+    }
     const int *l;
     int n = data_maps(&l), bad = 0;
     if (ac > 2 && !strcmp(av[2], "treppen")) {

@@ -143,6 +143,7 @@ bool data_file(const char *name, Blob *b) { return load(name, b, 0); }
 bool data_figure(const char *name, Blob *b) { return load(name, b, 1); }
 
 static int s_maps[64], s_nmaps;
+const uint8_t *g_genmap;
 static uint8_t s_sky[5][44][3], s_planetc[5][44][3];
 Blob g_misc, g_fast, g_chip, g_icons, g_font[2], g_items[2], g_phrase[2], g_chars;
 int g_lang = 1, g_team[4] = { 1, 2, 6, 7 };
@@ -184,6 +185,7 @@ bool data_init(const char *dir)
     free(e.p); return true;
 }
 int data_maps(const int **l) { *l = s_maps; return s_nmaps; }
+void data_extra(int num) { for (int i = 0; i < s_nmaps; i++) if (s_maps[i] == num) return; if (s_nmaps < 64) s_maps[s_nmaps++] = num; }
 
 /* ---------------------------------------------------------------- view pieces */
 enum { CW = 320, CH = 280, CX = 90, CY = 120 };                 /* canvas with room around the 142x84 window */
@@ -302,7 +304,10 @@ bool level_load(Level *L, int num)
     memset(L, 0, sizeof *L); L->layers = lay ? lay : malloc((size_t)L_COUNT * TEX * TEX * 4); L->atlas = atl ? atl : malloc(ATLAS * ATLAS * 4);
     memset(L->atlas, 0, ATLAS * ATLAS * 4); s_ax = s_ay = 1; s_ah = 0; s_seed = 12345;
     char nm[64]; Buf m, g; snprintf(nm, sizeof nm, "Maps/%02d.map", num);
-    if (!load(nm, &m, 0)) return false;
+    if (num == 99) {                                                                     /* GEN_MAP: built by gen.c from a code */
+        if (!g_genmap) { snprintf(g_err, sizeof g_err, "%s", tr("Keine gebaute Karte")); return false; }
+        m.n = 157738; m.p = malloc(m.n); memcpy(m.p, g_genmap, m.n);
+    } else if (!load(nm, &m, 0)) return false;
     if (m.n != 157738) { snprintf(g_err, sizeof g_err, tr("Karte %d hat %d Bytes"), num, (int)m.n); free(m.p); return false; }
     const uint8_t *b = m.p + 542;
     L->limit = m.p[685]; L->num = num; L->atmos = m.p[529] & 7; L->mons[0] = m.p[530]; L->mons[1] = m.p[531]; L->sky = m.p[532] > 4 ? 0 : m.p[532]; L->style = m.p[533] > 4 ? 0 : m.p[533];
@@ -362,6 +367,11 @@ bool level_load(Level *L, int num)
     CV(8, 41); sprite(L, S_SCENERY, &c);
     CV(11, 41); sprite(L, S_PIPE, &c);
     for (int k = 0; k < 7; k++) { CV(31 + k, 41); sprite(L, S_AUX + k, &c); }
+    if (num == 99 && L->style == 4) {                      /* a built spaceport: its eggs hatch, so they look like those of the alien building (here object 0 is the socket of a reactor ring) */
+        Buf e; if (!load("Styles/Style03.gfx", &e, 0)) { free(g.p); free(m.p); return false; }
+        for (int k = 0; k < 2; k++) { canv(&c, e.p, e.n, r32(e.p + (31 + k) * 4), 41); sprite(L, S_AUX + k, &c); }
+        free(e.p);
+    }
     canv(&c, s_misc.p, s_misc.n, r32(s_misc.p + 59 * 4), 41); sprite(L, S_AUX + 7, &c);
     if (L->style == 4) { CV(45, 41); sprite(L, S_DEAD, &c); sprite(L, S_DEAD + 1, &c); }        /* a heap of bones */
     for (int k = 0; k < 2; k++) {

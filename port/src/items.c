@@ -236,7 +236,7 @@ bool items_socket(World *w, int who)                                /* $149b6: s
 {
     Char *c = &w->ch[who];
     int x0 = (int)floorf(c->x), y0 = (int)floorf(c->y), z = (int)floorf(c->z + .3f);
-    if (w->L.style != 4) return false;
+    if (hatches(&w->L)) return false;                                   /* where eggs hatch, they are no sockets */
     for (int y = y0 - 1; y <= y0 + 1; y++) for (int x = x0 - 1; x <= x0 + 1; x++) {
         if (!in3(x, y, z)) continue;
         int i = idx3(x, y, z), n = w->L.c2[i] >> 12 & 255;

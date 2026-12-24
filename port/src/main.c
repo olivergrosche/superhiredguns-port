@@ -16,6 +16,7 @@
 #include "touch.h"
 #include "import.h"
 #include "sync.h"
+#include "gen.h"
 #include <SDL.h>
 #include <SDL_opengl.h>
 #ifdef _WIN32
@@ -613,6 +614,7 @@ static void host_listen(bool playing)               /* what has arrived from the
         if (s_pads[i].ch < 0 && room) join(i);
         if (!s_begun[g]) {
             Start t = { .map = W.L.num, .goal = W.goal, .kind = g_game.kind, .limit = W.L.limit }; memcpy(t.team, g_team, sizeof t.team);
+            if (W.L.num == GEN_MAP) { gen_encode(&g_genset, t.code); t.sum = g_geninfo.sum; }
             if (net_send(g, M_START, &t, sizeof t)) { sync_begin(g); s_begun[g] = true; }
         }
     }
@@ -627,7 +629,7 @@ static void host_listen(bool playing)               /* what has arrived from the
 }
 static void host_inputs(Input in[4], bool hum[4])
 {
-    for (int g = 0; g < GUESTS; g++) if (s_farpad[g] >= 0 && s_pads[s_farpad[g]].ch >= 0) { const int c = s_pads[s_farpad[g]].ch; bool lamp; sync_input(g, &W.ch[c], &in[c], &lamp); hum[c] = true; if (lamp) W.ch[c].lamp = !W.ch[c].lamp; }
+    for (int g = 0; g < GUESTS; g++) if (s_farpad[g] >= 0 && s_pads[s_farpad[g]].ch >= 0) { const int c = s_pads[s_farpad[g]].ch; bool lamp; sync_input(g, c, &W.ch[c], &in[c], &lamp); hum[c] = true; if (lamp) W.ch[c].lamp = !W.ch[c].lamp; }
 }
 static void host_tell(bool last_)                   /* last_: the mission is over, the results need its final state */
 {
@@ -656,6 +658,11 @@ static bool guest_listen(void)                      /* false = the mission could
         else if (type == M_SUM && n == 4 && s_nettest) { uint32_t h; memcpy(&h, d, 4); if (h == sync_basesum(&W)) s_same++; else s_differ++; }
         else if (type == M_START && n == sizeof(Start)) {
             Start t; memcpy(&t, d, n); bool fits = false; const int *l; for (int i = data_maps(&l); i--;) fits |= l[i] == t.map;       /* only missions there are */
+            if (t.map == GEN_MAP) {                     /* a built map: from its code, and it has to come out the same */
+                GenSet gs; t.code[GEN_CODE - 1] = 0;
+                fits = gen_decode(t.code, &gs) && gen_build(&gs);
+                if (fits && g_geninfo.sum != t.sum) { net_close(); guest_over(); front_open(F_NET); front_hint("Die gebaute Karte weicht ab"); return false; }
+            }
             for (int i = 0; i < 4; i++) fits &= t.team[i] >= 0 && t.team[i] < 12;
             if (!fits) continue;
             const int scr = front_screen(); const bool own_ = scr != F_NONE && scr != F_NETWAIT && !s_mirrored;           /* a menu of one's own stays open */
@@ -670,9 +677,9 @@ static bool guest_listen(void)                      /* false = the mission could
 }
 static void guest_step(const Input *in, float dt)   /* in place of world_step() */
 {
-    static Keys k; static double last; const Keys q = sync_press(&W, in); const uint16_t was = k.keys; const Keys o = k;
+    static Keys k = { .me = -1 }; static double last; const Keys q = sync_press(&W, in); const uint16_t was = k.keys; const Keys o = k;
     k = q; k.keys |= was; if (!k.gun) k.gun = o.gun; if (!k.win) k.win = o.win; if (!k.bagy) k.bagy = o.bagy; if (!k.bagx) k.bagx = o.bagx;
-    if (net_clock() - last >= .0145 && g_seen.you >= 0) { last = net_clock(); net_send(0, M_INPUT, &k, sizeof k); memset(&k, 0, sizeof k); }
+    if (net_clock() - last >= .0145 && g_seen.you >= 0) { last = net_clock(); net_send(0, M_INPUT, &k, sizeof k); memset(&k, 0, sizeof k); k.me = -1; }
     sync_show(&W, dt);
     memcpy(g_leads, g_seen.leads, sizeof g_seen.leads);
     const int first = slot_of(1);
@@ -952,6 +959,13 @@ static bool ordertest(Auto *a)
 }
 /* the whole game with the controller: menus, team, world map, mission, exit, saving, loading, defeat and the end */
 static bool press(Auto *a, int b) { SDL_JoystickSetVirtualButton(a->j, b, 1); return true; }
+static void unseal(int cell)                        /* built maps lock their exit: open what stands right in front of it */
+{
+    int x = cell % AREA % MW, y = cell % AREA / MW, z = cell / AREA, n = 0;
+    for (int d = 0; d < 4; d++) { int k = in3(x + DX[d], y + DY[d], z) ? idx3(x + DX[d], y + DY[d], z) : -1; if (k < 0) continue;
+        if ((W.L.c[k] & C_BLOCK) && !(W.L.c[k] & C_OPAQUE)) { W.L.c[k] = (W.L.c[k] & ~(C_BLOCK | 0x1f800u)) | C_FLOOR; n++; } }
+    if (n) printf("Siegel vor dem Ausgang geoeffnet: %d\n", n);
+}
 static void nextto(Char *c, int cell)                /* in front of a cell, looking at it */
 {
     int x = cell % AREA % MW, y = cell % AREA / MW, z = cell / AREA;
@@ -1037,6 +1051,98 @@ static bool gametest(Auto *a)
     if (t == 4460) SDL_JoystickSetVirtualAxis(a->more[0], SDL_CONTROLLER_AXIS_LEFTY, 0);
     AT(4600, "Spieler 2 draussen, spielt weiter", W.ch[st].exited && others() == 1 && charof(2) >= 0 && charof(2) != st && front_screen() == F_NONE);
     return t < 4610;
+    #undef TAP
+    #undef AT
+    #undef B
+}
+/* the map builder with the controller: sliders, dice, a code typed in, keeping, the list, a mission on the built map with saving and loading, the exit; then the dice again: never the place just shown, never the one just played */
+static bool s_buildtest;
+static void typekey(int sym) { SDL_Event k; memset(&k, 0, sizeof k); k.type = SDL_KEYDOWN; k.key.keysym.sym = sym; SDL_PushEvent(&k); }
+static bool noted(const char *what)                     /* is this line in the file with the kept maps? */
+{
+    char t[160]; bool ok = false; FILE *f = fopen("test_spielstaende/karten.txt", "r");
+    while (f && fgets(t, sizeof t, f)) { t[strcspn(t, "\r\n")] = 0; ok |= !strcmp(t, what); }
+    if (f) fclose(f);
+    return ok;
+}
+static int bits(unsigned v) { int n = 0; for (; v; v &= v - 1) n++; return n; }
+static bool told(const GenSet *g) { char t[300]; snprintf(t, sizeof t, "%s %s", gen_value(g, GS_PLACE), gen_brief(g)); return front_shows(t); }          /* the name of the place and right under it what is to be done there */
+static bool buildtest(Auto *a)
+{
+    #define B(n) SDL_CONTROLLER_BUTTON_##n
+    #define TAP(T, K) do { if (t == (T)) press(a, B(K)); if (t == (T) + 3) SDL_JoystickSetVirtualButton(a->j, B(K), 0); } while (0)
+    #define AT(T, N, E) do { if (t == (T)) check(a, N, E); } while (0)
+    static const char CODE[] = "JWN8M-89YUA", WRONG[] = "JWN8M-89YUB";             /* the hatchery */
+    #define PLACE(G) ((G).v[GS_ENV] * 3 + (G).v[GS_PLACE])
+    static char c0[GEN_CODE], other[GEN_CODE]; static GenSet g0; static uint32_t sum; static int ex; static float x0;
+    int t = a->f++; Char *c = &W.ch[W.active]; GenSet g = { { 0 }, 0 }; const bool on = gen_decode(front_gencode(), &g);
+    AT(5, "Titelbild", front_screen() == F_TITLE);
+    TAP(10, A); TAP(18, DPAD_DOWN); TAP(26, DPAD_DOWN); TAP(34, DPAD_DOWN); TAP(42, A);
+    AT(48, "Kartenbaukasten", front_screen() == F_BUILD && on);
+    AT(48, "die Seite nennt Ort und Einsatz", told(&g));
+    if (t == 48) { snprintf(c0, sizeof c0, "%s", front_gencode()); g0 = g; }
+    TAP(50, DPAD_RIGHT); AT(56, "Regler Umgebung", g.v[GS_ENV] == (g0.v[GS_ENV] + 1) % 5 && g.seed == g0.seed && strcmp(front_gencode(), c0) && told(&g) && !front_shows(gen_value(&g0, GS_PLACE)));
+    TAP(58, DPAD_LEFT); AT(64, "und zurueck", !strcmp(front_gencode(), c0));
+    TAP(66, Y); AT(72, "Y wuerfelt die Karte", g.seed != g0.seed && !memcmp(g.v, g0.v, sizeof g.v));
+    for (int k = 0; k < 8; k++) TAP(74 + k * 8, DPAD_DOWN);
+    AT(138, "Regler bleiben beim Blaettern", !memcmp(g.v, g0.v, sizeof g.v));
+    TAP(140, A); AT(146, "Code eingeben", front_screen() == F_GENCODE);
+    TAP(148, DPAD_RIGHT); TAP(156, A); TAP(164, X);                                  /* one letter from the pad, erased again */
+    for (int i = 0; WRONG[i]; i++) if (t == 170 + i) typekey(WRONG[i] >= 'A' && WRONG[i] <= 'Z' ? WRONG[i] + 32 : WRONG[i] == '-' ? SDLK_MINUS : WRONG[i]);
+    AT(186, "Tippfehler faellt auf", front_screen() == F_GENCODE);
+    for (int i = 0; CODE[i]; i++) if (t == 190 + i) typekey(CODE[i] >= 'A' && CODE[i] <= 'Z' ? CODE[i] + 32 : CODE[i] == '-' ? SDLK_MINUS : CODE[i]);
+    AT(206, "Code uebernommen", front_screen() == F_BUILD && !strcmp(front_gencode(), CODE) && front_shows("Brutstätte"));
+    if (t == 206) sum = g_geninfo.sum;
+    TAP(208, DPAD_UP); TAP(216, DPAD_UP); TAP(224, A); TAP(232, A);
+    AT(238, "gemerkt, nur einmal", front_kept(0) && !strcmp(front_kept(0), CODE) && !front_kept(1));
+    AT(239, "unter dem Namen des Ortes", front_keptname(0) && !strcmp(front_keptname(0), "Brutstätte 1"));
+    TAP(240, DPAD_UP); TAP(248, A); AT(254, "alles gewuerfelt", strcmp(front_gencode(), CODE));
+    if (t == 254) snprintf(other, sizeof other, "%s", front_gencode());
+    TAP(256, DPAD_DOWN); TAP(264, A); AT(270, "zweite gemerkt", front_kept(1) && !strcmp(front_kept(1), other));
+    TAP(272, DPAD_DOWN); TAP(280, A); AT(286, "Liste", front_screen() == F_GENLIST);
+    TAP(288, A); AT(294, "aus der Liste uebernommen", front_screen() == F_BUILD && !strcmp(front_gencode(), CODE) && g_geninfo.sum == sum);
+    TAP(296, DPAD_UP); TAP(304, A); TAP(312, DPAD_DOWN); TAP(320, X);
+    AT(326, "einmal X loescht nicht", front_kept(1) != NULL);
+    TAP(328, X); AT(334, "zweimal X loescht", front_kept(0) && !strcmp(front_kept(0), CODE) && !front_kept(1));
+    TAP(336, B); AT(342, "zurueck zum Baukasten", front_screen() == F_BUILD);
+    TAP(344, DPAD_DOWN); TAP(352, A); AT(358, "Spielen -> Mitspieler", front_screen() == F_PLAYERS && g_game.kind == G_BUILD);
+    TAP(360, A); AT(366, "Teamwahl", front_screen() == F_TEAM);
+    TAP(368, Y); TAP(375, A); AT(400, "Bericht der gebauten Karte", front_screen() == F_BRIEF && front_map() == GEN_MAP);
+    AT(401, "er nennt Ort, Einsatz und Code", PLACE(g_genset) == 9 && told(&g_genset) && front_shows("Findet den Ausgang. Alle müssen hinaus.") && front_shows(CODE));
+    TAP(410, A); AT(420, "Einsatz auf der gebauten Karte", front_screen() == F_NONE && W.L.num == GEN_MAP && W.goal == 1 && W.timeleft <= 0 && g_geninfo.sum == sum);
+    AT(421, "der Ort steht kurz im Bild", !strcmp(W.msg, "BRUTSTÄTTE") && W.msgt > 2 && W.msgt < 4);
+    if (t == 422) { W.monmode = MON_PEACE; x0 = c->x; }
+    TAP(430, START); TAP(438, DPAD_DOWN); TAP(446, DPAD_DOWN); TAP(454, A); AT(460, "Speicherplaetze", front_screen() == F_SLOTS);
+    TAP(466, A); TAP(476, B); TAP(484, B); AT(490, "geht weiter", front_screen() == F_NONE);
+    if (t == 492) { c->x += 1; GenSet o; gen_decode(CODE, &o); o.seed ^= 1; gen_build(&o); }                       /* another map in between: loading has to build its own again */
+    TAP(500, START); TAP(508, DPAD_DOWN); TAP(516, DPAD_DOWN); TAP(524, DPAD_DOWN); TAP(532, A); TAP(540, DPAD_DOWN); TAP(550, A);
+    AT(570, "gebaute Karte geladen", front_screen() == F_NONE && W.L.num == GEN_MAP && fabsf(c->x - x0) < .4f && g_geninfo.sum == sum && !strcmp(front_gencode(), CODE));
+    if (t == 580) { W.monmode = MON_PEACE; for (int i = 0; i < CELLS; i++) if (blk(W.L.c[i]) == B_EXIT) ex = i; unseal(ex); for (int i = 0; i < 4; i++) nextto(&W.ch[i], ex); W.ntrail = 0; axis(a, SDL_CONTROLLER_AXIS_LEFTY, -32000); }
+    AT(650, "Anfuehrer ist draussen", c->exited);
+    if (t == 651) axis(a, SDL_CONTROLLER_AXIS_LEFTY, 0);
+    AT(1200, "alle draussen", front_screen() == F_DONE && W.nexit == 4);
+    TAP(1210, A); AT(1220, "zurueck zum Baukasten", front_screen() == F_BUILD && !strcmp(front_gencode(), CODE));
+    AT(1221, "gemerkt, was gespielt wurde", noted("gespielt JWN8M-89YUA"));
+    /* names: always one more than the highest number there is, also after deleting */
+    TAP(1224, Y); TAP(1232, DPAD_UP); TAP(1240, DPAD_UP); TAP(1248, A); AT(1254, "derselbe Ort noch einmal: 2", front_keptname(1) && !strcmp(front_keptname(1), "Brutstätte 2") && strcmp(front_kept(1), CODE));
+    TAP(1256, DPAD_DOWN); TAP(1264, A); TAP(1272, X); TAP(1280, X); TAP(1288, B); TAP(1296, Y); TAP(1304, DPAD_UP); TAP(1312, A);
+    AT(1318, "die 1 geloescht: die naechste ist 3", front_screen() == F_BUILD && front_keptname(1) && !strcmp(front_keptname(0), "Brutstätte 2") && !strcmp(front_keptname(1), "Brutstätte 3") && !front_kept(2));
+    /* the dice: another map of the same place */
+    static int same, wrong, played, blank; static unsigned places; static GenSet was;
+    if (t == 1319) { was = g; same = wrong = 0; }
+    for (int k = 0; k < 20; k++) { TAP(1320 + k * 6, Y); if (t == 1325 + k * 6) { same += g.seed == was.seed; wrong += memcmp(g.v, was.v, sizeof g.v) != 0; was = g; } }
+    AT(1440, "20-mal gewuerfelt: immer eine andere Karte", !same); AT(1441, "und immer derselbe Ort", !wrong && PLACE(g) == 9);
+    /* everything: another place each time, and never the one of the last mission, which was the hatchery */
+    TAP(1442, DPAD_UP); if (t == 1449) { was = g; same = played = blank = 0; places = 0; }
+    for (int k = 0; k < 90; k++) { TAP(1450 + k * 6, A); if (t == 1455 + k * 6) { same += PLACE(g) == PLACE(was); played += PLACE(g) == 9; blank += !told(&g); places |= 1u << PLACE(g); was = g; } }
+    AT(1990, "90-mal alles: nie zweimal derselbe Ort", !same); AT(1991, "nie der zuletzt gespielte", !played); AT(1992, "Name und Einsatz stimmen jedes Mal", !blank); AT(1993, "fast alle anderen kommen vor", bits(places) >= 12);
+    /* the slider with the place is the second one */
+    for (int k = 0; k < 5; k++) TAP(2000 + k * 8, DPAD_DOWN); if (t == 2039) was = g;
+    TAP(2040, DPAD_RIGHT); AT(2046, "zweiter Regler: der Ort", g.v[GS_PLACE] == (was.v[GS_PLACE] + 1) % 3 && g.v[GS_ENV] == was.v[GS_ENV] && g.v[GS_SIZE] == was.v[GS_SIZE] && g.v[GS_LEVELS] == was.v[GS_LEVELS] && g.seed == was.seed && told(&g));
+    TAP(2048, DPAD_RIGHT); TAP(2056, DPAD_RIGHT); AT(2062, "drei Orte im Kreis", !memcmp(&g, &was, sizeof g.v) && g.seed == was.seed);
+    TAP(2064, B); AT(2072, "zurueck zur Spielart", front_screen() == F_KIND);
+    return t < 2074;
+    #undef PLACE
     #undef TAP
     #undef AT
     #undef B
@@ -1322,10 +1428,11 @@ static bool nettest(Auto *a)
         (void)ok; return true;
     }
     if (s_nettest == 1) {
-        static int fig = -1;
+        static int fig = -1, seated = -1;
+        if (seated >= 0 && f == seated + 60) check(a, "Blick bleibt beim Zuteilen", fabsf(remainderf(W.ch[fig].yaw - yaw, 6.2831853f)) < .01f);      /* the guest's keys from before he knew his figure turned it to the north */
         if (!f) { W.monmode = MON_PEACE; check(a, "Spiel geoeffnet", net_open()); }
         if (!in && net_guests() && s_farpad[0] >= 0 && s_pads[s_farpad[0]].ch >= 0) {
-            in = true; fig = s_pads[s_farpad[0]].ch; x = W.ch[fig].x; y = W.ch[fig].y; yaw = W.ch[fig].yaw; o0 = W.ch[fig].hand.ammo;
+            in = true; seated = f; fig = s_pads[s_farpad[0]].ch; x = W.ch[fig].x; y = W.ch[fig].y; yaw = W.ch[fig].yaw; o0 = W.ch[fig].hand.ammo;
             for (int c = 0; c < 4; c++) if (!player_of(c)) { g_own[c] = s_pads[s_farpad[0]].num; break; }            /* one companion for him */
         }
         if (in && !left && !net_guests()) {
@@ -1360,7 +1467,8 @@ static bool nettest(Auto *a)
     if (t == 100) { yaw = c->yaw; axis(a, SDL_CONTROLLER_AXIS_RIGHTX, 32000); } if (t == 112) axis(a, SDL_CONTROLLER_AXIS_RIGHTX, 0);
     AT(130, "dreht sich, auch beim Gastgeber", fabsf(remainderf(c->yaw - yaw, 6.28318f)) > .2f && fabsf(remainderf(sync_yaw(me) - c->yaw, 6.28318f)) < .01f);
     if (t == 135) { d0 = 0; for (int i = 0; i < MAXDECAL; i++) d0 += g_decal[i].size > 0; c->pitch = -.7f; ammo = c->hand.ammo; o0 = 0; for (int b = 0; b < 3; b++) for (int i = 0; i < 32; i++) o0 += snd_count[b][i]; axis(a, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 32767); } if (t == 165) axis(a, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, -32768);
-    if (t == 185) { int n = 0; for (int b = 0; b < 3; b++) for (int i = 0; i < 32; i++) n += snd_count[b][i]; check(a, "schiesst", c->hand.ammo < ammo); check(a, "hoert es", n > o0); check(a, "sieht Funken und Huelsen", W.nshell > 0); { int nd = 0; for (int i = 0; i < MAXDECAL; i++) nd += g_decal[i].size > 0; check(a, "sieht die Einschuesse", nd > d0); } }
+    if (t == 185) { int n = 0; for (int b = 0; b < 3; b++) for (int i = 0; i < 32; i++) n += snd_count[b][i]; check(a, "schiesst", c->hand.ammo < ammo); check(a, "hoert es", n > o0); check(a, "sieht Funken und Huelsen", W.nshell > 0); { int nd = 0; for (int i = 0; i < MAXDECAL; i++) nd += g_decal[i].size > 0; int egg = -1; for (float q = .1f; q < 40 && egg < 0; q += .02f) { const float X = c->x + sinf(c->yaw) * q, Y = c->y - cosf(c->yaw) * q; const int x_ = (int)floorf(X), y_ = (int)floorf(Y), z_ = (int)floorf(c->z + .3f); if (!in3(x_, y_, z_) || solidpt(&W, X, Y, c->z + EYEH)) break; if ((W.L.c[idx3(x_, y_, z_)] & M_AUX) == C_AUX && hypotf(X - x_ - .5f, Y - y_ - .5f) < .27f) egg = idx3(x_, y_, z_); }
+            if (nd <= d0 && egg >= 0) printf("   ein Ei in der Schusslinie faengt die Kugeln\n"); else check(a, "sieht die Einschuesse", nd > d0); } }
     if (t == 190) { left = -1; for (int i = 0; i < 4; i++) if (commandable(i)) left = i; o0 = left >= 0 ? W.ch[left].order : -1; check(a, "ein Begleiter gehoert zu ihm", left >= 0); } TAP(192, B);
     AT(225, "Befehl kommt an", left >= 0 && W.ch[left].order != o0);
     TAP(230, Y); AT(255, "Inventar offen", c->win == WIN_STORE); TAP(260, B); AT(280, "Inventar zu", c->win == WIN_VIEW);
@@ -1559,7 +1667,7 @@ static bool autostep(Auto *a, bool help, int mode, int pixel, int mi)          /
     if (a->net) return nettest(a);
     if (a->wins) return wintest(a);
     if (a->taps) return taptest(a, pixel);
-    if (a->game) return gametest(a);
+    if (a->game) return s_buildtest ? buildtest(a) : gametest(a);
     if (a->gear) return s_show ? gearshow(a) : geartest(a);
     if (a->orders) return s_show ? ordershow(a) : ordertest(a);
     #define B(n) SDL_CONTROLLER_BUTTON_##n
@@ -1712,18 +1820,18 @@ static void savecfg(const char *name, int pixel)
 int main(int ac, char **av)
 {
     int map = 1, mode = 0, ww = 1600, wh = 900, pixel = 1, steps = 0, fire = 0, gren = 0, bench = 0, full = 0, who = 0, win0 = 0, give = 0, autot = 0, coop = 0, orders = 0, gear = 0, game = 0; bool direct = false;
-    const char *shot = NULL, *data = NULL, *at = NULL, *allat = NULL;
+    const char *shot = NULL, *data = NULL, *at = NULL, *allat = NULL, *kcode = NULL;
     int shove = 0, tug = 0; bool taps = false, winst = false, fing = false, duo = false, wild = false; bool silent = getenv("SDL_AUDIODRIVER") && !strcmp(getenv("SDL_AUDIODRIVER"), "dummy"); const char *wav = NULL, *pic = NULL; int picat = 0; int foes = 0, refill = -1; bool back = false; const char *guns = "", *film = NULL; bool war = false, mute = false, shown = false, help = true, fwd = false, testhelp = false, infow = false, tuse = false;
     char path[1024] = "";
     W.fx = 1; W.follow = true;
     for (int i = 1; i < ac; i++) {
         #define ARG(n) (!strcmp(av[i], n) && i + 1 < ac)
-        if (ARG("--shot")) shot = av[++i]; else if (ARG("--data")) data = av[++i]; else if (ARG("--map")) map = atoi(av[++i]);
+        if (ARG("--shot")) shot = av[++i]; else if (ARG("--data")) data = av[++i]; else if (ARG("--map")) map = atoi(av[++i]); else if (ARG("--karte")) kcode = av[++i];
         else if (ARG("--mode")) mode = atoi(av[++i]) & 3; else if (ARG("--size")) sscanf(av[++i], "%dx%d", &ww, &wh); else if (ARG("--at")) at = av[++i];
         else if (ARG("--steps")) steps = atoi(av[++i]); else if (ARG("--fire")) fire = atoi(av[++i]); else if (ARG("--schieben")) shove = atoi(av[++i]); else if (ARG("--ziehen")) tug = atoi(av[++i]); else if (ARG("--gren")) gren = atoi(av[++i]);
         else if (ARG("--pixel")) pixel = atoi(av[++i]); else if (ARG("--bench")) bench = atoi(av[++i]); else if (ARG("--autotest")) autot = atoi(av[++i]);
         else if (ARG("--team")) sscanf(av[++i], "%d,%d,%d,%d", &g_team[0], &g_team[1], &g_team[2], &g_team[3]); else if (ARG("--char")) who = atoi(av[++i]) & 3; else if (ARG("--others")) allat = av[++i]; else if (ARG("--win")) win0 = atoi(av[++i]); else if (ARG("--item")) give = atoi(av[++i]); else if (ARG("--lang")) g_lang = atoi(av[++i]) & 1;
-        else if (!strcmp(av[i], "--nofx")) W.fx = 0; else if (!strcmp(av[i], "--sichtbar")) shown = true; else if (!strcmp(av[i], "--koop")) coop = autot = 1; else if (!strcmp(av[i], "--befehle")) orders = autot = 1; else if (!strcmp(av[i], "--ausruestung")) gear = autot = 1; else if (!strcmp(av[i], "--spiel")) game = autot = 1; else if (!strcmp(av[i], "--karte-direkt")) direct = true; else if (!strcmp(av[i], "--vorfuehren2")) gear = autot = 1, s_show = true, help = false; else if (!strcmp(av[i], "--vorfuehren")) orders = autot = 1, s_show = true; else if (!strcmp(av[i], "--orig")) g_near = .5f; else if (!strcmp(av[i], "--kampf")) war = true; else if (!strcmp(av[i], "--waffen") && i + 1 < ac) guns = av[++i]; else if (!strcmp(av[i], "--mitte")) g_hold = 0; else if (!strcmp(av[i], "--parade")) parade = true; else if (!strcmp(av[i], "--boden")) back = true; else if (!strcmp(av[i], "--film") && i + 1 < ac) film = av[++i]; else if (!strcmp(av[i], "--nachladen") && i + 1 < ac) refill = atoi(av[++i]); else if (!strcmp(av[i], "--monster") && i + 1 < ac) foes = atoi(av[++i]); else if (!strcmp(av[i], "--stumm")) mute = true; else if (!strcmp(av[i], "--wav") && i + 1 < ac) wav = av[++i]; else if (!strcmp(av[i], "--bild") && i + 2 < ac) { picat = atoi(av[++i]); pic = av[++i]; } else if (!strcmp(av[i], "--vollbild")) full = 1; else if (!strcmp(av[i], "--forward")) fwd = true;
+        else if (!strcmp(av[i], "--nofx")) W.fx = 0; else if (!strcmp(av[i], "--sichtbar")) shown = true; else if (!strcmp(av[i], "--koop")) coop = autot = 1; else if (!strcmp(av[i], "--befehle")) orders = autot = 1; else if (!strcmp(av[i], "--ausruestung")) gear = autot = 1; else if (!strcmp(av[i], "--spiel")) game = autot = 1; else if (!strcmp(av[i], "--baukasten")) game = autot = s_buildtest = 1; else if (!strcmp(av[i], "--karte-direkt")) direct = true; else if (!strcmp(av[i], "--vorfuehren2")) gear = autot = 1, s_show = true, help = false; else if (!strcmp(av[i], "--vorfuehren")) orders = autot = 1, s_show = true; else if (!strcmp(av[i], "--orig")) g_near = .5f; else if (!strcmp(av[i], "--kampf")) war = true; else if (!strcmp(av[i], "--waffen") && i + 1 < ac) guns = av[++i]; else if (!strcmp(av[i], "--mitte")) g_hold = 0; else if (!strcmp(av[i], "--parade")) parade = true; else if (!strcmp(av[i], "--boden")) back = true; else if (!strcmp(av[i], "--film") && i + 1 < ac) film = av[++i]; else if (!strcmp(av[i], "--nachladen") && i + 1 < ac) refill = atoi(av[++i]); else if (!strcmp(av[i], "--monster") && i + 1 < ac) foes = atoi(av[++i]); else if (!strcmp(av[i], "--stumm")) mute = true; else if (!strcmp(av[i], "--wav") && i + 1 < ac) wav = av[++i]; else if (!strcmp(av[i], "--bild") && i + 2 < ac) { picat = atoi(av[++i]); pic = av[++i]; } else if (!strcmp(av[i], "--vollbild")) full = 1; else if (!strcmp(av[i], "--forward")) fwd = true;
         else if (!strcmp(av[i], "--gles")) g_es = true; else if (!strcmp(av[i], "--netzhost")) { s_nettest = autot = 1; } else if (ARG("--netzfeldzug")) { s_nettest = 4; autot = 1; s_netaddr = av[++i]; } else if (ARG("--netzmenue")) { s_nettest = 5; autot = 1; game = true; s_netaddr = av[++i]; } else if (ARG("--netzwahl")) { s_nettest = 6; autot = 1; game = true; s_netaddr = av[++i]; } else if (ARG("--netzmit")) { s_nettest = 3; autot = 1; s_netaddr = av[++i]; } else if (ARG("--netzgast")) { s_nettest = 2; autot = 1; s_netaddr = av[++i]; } else if (!strcmp(av[i], "--affe") && i + 1 < ac) { wild = true; game = true; autot = atoi(av[++i]); } else if (!strcmp(av[i], "--mitspieler")) { duo = true; game = true; autot = 1; } else if (!strcmp(av[i], "--fenster")) { winst = true; autot = 1; } else if (!strcmp(av[i], "--finger")) { fing = true; autot = 1; } else if (!strcmp(av[i], "--tippen")) { taps = true; game = true; autot = 1; } else if (!strcmp(av[i], "--help")) testhelp = true; else if (!strcmp(av[i], "--info")) infow = true; else if (!strcmp(av[i], "--use")) tuse = true;
         else if (!strncmp(av[i], "--", 2) && (i == 1 || strncmp(av[i - 1], "--", 2))) { printf("Unbekannter Schalter: %s\n", av[i]); return 2; }          /* never opens a window by mistake */
     }
@@ -1763,6 +1871,11 @@ int main(int ac, char **av)
     if (autot || test || s_nettest || getenv("HG_OFFEN")) g_netport = TEST_PORT;
     g_netlayout = sync_layout(); if (s_nettest) printf("Kennung %u\n", g_netlayout); g_netlocal = (autot || test) && !(s_netaddr && s_nettest != 4 && s_nettest != 5 && strcmp(s_netaddr, "127.0.0.1")) && !getenv("HG_NETZ");
     W.monmode = (test || autot) && !war ? MON_PEACE : MON_ORIG;
+    if (ok && kcode) {                              /* a map of the builder, by its code */
+        GenSet gs;
+        if (!gen_decode(kcode, &gs)) { snprintf(g_err, sizeof g_err, "%s", tr("Code ungültig")); ok = false; }
+        else if ((ok = gen_build(&gs))) { map = GEN_MAP; data_extra(GEN_MAP); }
+    }
     if (ok) ok = loadmap(map);
     if (ok && !test) ok = front_init(game || s_nettest ? "test_" : base ? base : "");
     if (!ok) { fprintf(stderr, "Fehler: %s\n", g_err); if (!hidden) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "SuperHiredGuns", g_err, win); return 1; }
@@ -1932,7 +2045,7 @@ int main(int ac, char **av)
             }
             else if (front && e.type == SDL_KEYDOWN) {
                 s_pad = false; if (!autot) kbd = clock;
-                if ((front_screen() == F_NET || front_screen() == F_CODE) && front_type((int)e.key.keysym.sym)) continue;
+                if ((front_screen() == F_NET || front_screen() == F_CODE || front_screen() == F_GENCODE) && front_type((int)e.key.keysym.sym)) continue;
                 switch (e.key.keysym.sym) {
                 case SDLK_UP: case SDLK_w: nav.dy = -1; break;
                 case SDLK_DOWN: case SDLK_s: nav.dy = 1; break;

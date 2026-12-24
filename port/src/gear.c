@@ -230,7 +230,7 @@ static void shocker(World *w, int who, uint32_t amount, int n)  /* $164ca: the f
         for (int i = 0; i < w->nmon; i++) if (w->mon[i].on && hypotf(w->mon[i].x - x, w->mon[i].y - y) < .3f && z > w->mon[i].z - .05f && z < w->mon[i].z + 1) m = &w->mon[i];
         for (int i = 0; i < MAXSENTRY; i++) if (w->sentry[i].on && hypotf(w->sentry[i].x + .5f - x, w->sentry[i].y + .5f - y) < .2f && z > w->sentry[i].z && z < w->sentry[i].z + .75f) s = &w->sentry[i];
         for (int i = 0; i < 4; i++) if (i != who && !w->ch[i].dead && hypotf(w->ch[i].x - x, w->ch[i].y - y) < .2f && z > w->ch[i].z && z < w->ch[i].z + .9f) p = i;
-        if ((w->L.c[idx3(X, Y, Z)] & M_AUX) == C_AUX && w->L.style != 4 && z - Z < .55f && hypotf(x - X - .5f, y - Y - .5f) < .24f) egg = idx3(X, Y, Z);
+        if ((w->L.c[idx3(X, Y, Z)] & M_AUX) == C_AUX && hatches(&w->L) && z - Z < .55f && hypotf(x - X - .5f, y - Y - .5f) < .24f) egg = idx3(X, Y, Z);
         if (m || s || p >= 0 || egg >= 0) break;
     }
     bolt(w, ex, ey, ez, x, y, z, n); ring(w, x, y, z, 17, 1.5f, 30);

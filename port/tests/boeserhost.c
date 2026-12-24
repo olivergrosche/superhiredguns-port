@@ -1,6 +1,7 @@
 /* A malicious host: what may he send without harming the machine of a guest? Built with boeserhost_netz.c by tests/boese.sh.
  *   boeserhost.exe <daten> <fall> [wert]        one value out of range: slide active win bagpos bagpos2 hand order kind pic fireframe shell ramp monmode karte follow
- *   boeserhost.exe <daten> wirr <wuerfel> [n]   n worlds full of nonsense, through everything a guest does with a picture
+ *   boeserhost.exe <daten> wirr <wuerfel> [n] [code]   n worlds full of nonsense, through everything a guest does with a picture; code: on a map of the builder
+ *   boeserhost.exe <daten> kartencode <1..6>    a mission on a map of the builder: 1 honest, 2 wrong checksum, 3 no text at all, 4 typing error, 5 team out of range, 6 the shared pages
  * Must end with "ohne Absturz zu Ende"; before 0.15.1 every one of them crashed. */
 #define SDL_MAIN_HANDLED
 #define main game_main
@@ -62,6 +63,30 @@ int main(int ac, char **av)
     if (!strcmp(t, "monmode")) { E.monmode = (int)v; }
     if (!strcmp(t, "karte")) {          /* valid mission, then one whose file does not exist */
         E.ch[1].win = ac > 4 ? atoi(av[4]) : WIN_STATS; if (v) E.door[0] = (Door){ .cell = (int)v, .on = true, .open = .2f, .st = 1, .moving = true };
+    }
+    if (!strcmp(t, "kartencode") || (!strcmp(t, "wirr") && ac > 5)) {
+        const bool mess = !strcmp(t, "wirr"); const char *code = mess ? av[5] : "JQ5U6-4SUYH"; GenSet gs; Start b = st; b.map = GEN_MAP; b.kind = G_BUILD; b.goal = 1;
+        if (!gen_decode(code, &gs) || !gen_build(&gs)) { printf("Karte %s laesst sich nicht bauen\n", code); return 1; }
+        gen_encode(&gs, b.code); b.sum = g_geninfo.sum; gen_forget(); const int c = mess ? 1 : (int)v;
+        if (c == 2) b.sum ^= 1; if (c == 3) memset(b.code, 0xff, sizeof b.code); if (c == 4) b.code[10] = b.code[10] == 'A' ? 'B' : 'A';          /* only the check letter: the settings would be the same */ if (c == 5) b.team[2] = 100000000;
+        h_queue(M_START, &b, sizeof b); if (c == 2) guest_listen(); else turn();
+        const bool on = W.L.num == GEN_MAP, still = guest();
+        if (c == 1 || c == 6 ? !on || !still : c == 2 ? on || still || front_screen() != F_NET : on || !still) { printf("kartencode %d nicht uebernommen oder nicht abgelehnt: Karte %d, Gast %d, Seite %d\n", c, W.L.num, still, front_screen()); return 1; }
+        if (c == 2) { printf("%s: ohne Absturz zu Ende\n", t); return 0; }
+        E = W; E.nmon = 0; for (int i = 0; i < 4; i++) E.ch[i].fitness = 60000;
+        if (c == 6) {
+            static const int SHARED[] = { F_JOIN, F_TEAM, F_WORLD, F_ASK, F_BRIEF, F_WHO, F_DONE, F_FAILED, F_OUTRO }; uint8_t m[MIRROR]; int seen = 0;
+            g_game.kind = G_BUILD; g_game.dest = GEN_MAP; g_game.place = 1; g_genset = gs; for (int i = 0; i < 4; i++) g_game.team[i] = i; const size_t n = front_state(m, 2);
+            for (int k = 0; k < 9 * 3; k++) {               /* every page: as it is, with settings out of range, with another kind of game */
+                uint8_t q[MIRROR]; memcpy(q, m, n); memcpy(q, &SHARED[k / 3], sizeof(int)); GenSet x = gs; if (k % 3 == 1) { memset(x.v, 255, sizeof x.v); x.seed = 0xffffffffu; memcpy(q + n - sizeof x, &x, sizeof x); }
+                if (k % 3 == 2) { g_game.kind = G_CAMPAIGN; front_state(q, 2); memcpy(q, &SHARED[k / 3], sizeof(int)); g_game.kind = G_BUILD; }
+                h_queue(M_FRONT, q, n); guest_listen(); g_phase = 20 + k; if (s_mirrored && k % 3) { printf("gespiegelt trotz unsinniger Werte: Seite %d, Fall %d\n", SHARED[k / 3], k % 3); return 1; }
+                seen += s_mirrored; front_draw(&W, 1600, 900, false); Nav nv = { 0 }; front_tap(800, 450, &nv); (void)front_turn(); (void)front_song(); (void)front_goal(); (void)front_behind();
+                g_game.kind = G_BUILD; g_game.dest = GEN_MAP; g_game.place = 1; g_genset = gs; for (int i = 0; i < 4; i++) g_game.team[i] = i;
+            }
+            printf("   %d Seiten gespiegelt\n", seen); if (!seen) return 1;
+            printf("%s: ohne Absturz zu Ende\n", t); return 0;
+        }
     }
     if (!strcmp(t, "wirr")) {
         extern uint64_t h_r; extern void h_mess(World *, int); extern uint32_t h_rnd(uint32_t); extern void h_clear(void); h_r = v * 7919 + 1; const int runs = ac > 4 ? atoi(av[4]) : 1000; static World B; B = W; DWORD t0 = GetTickCount(); 

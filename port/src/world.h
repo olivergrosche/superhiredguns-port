@@ -12,6 +12,7 @@ static inline int be16(const uint8_t *p) { return p[0] << 8 | p[1]; }
 Door *door_at(World *w, int cell);
 void blood(World *w, float x, float y, float z, int n, int c0, int c1);
 bool ray_free(const World *w, float x0, float y0, float z0, float x1, float y1, float z1);
+bool shot_free(const World *w, float x0, float y0, float z0, float x1, float y1, float z1);
 void hatch(World *w, int cell);
 uint32_t cell_look(World *w, const Monster *self, int x, int y, int z);       /* a cell the way the original stores it, creatures included */
 extern int g_strict;

@@ -1,6 +1,7 @@
 /* Looks for a way through a map: from the start to the exit, with buttons, floor switches, keys, lifts, teleporters and blocks.
  * Works on the real game code; between two actions the robot is simply put where it could walk. loeser <data> [map] [v] */
 #include "../src/world.h"
+#include "../src/gen.h"
 #include <zlib.h>
 #include <math.h>
 #include <stdio.h>
@@ -15,7 +16,7 @@ typedef struct {
 enum { PRESS, STEP, GO, RIDE, BOARD, KEYDOOR, PICK, PUSH, PULL, SOCKET, WAITL, LEAVE, CALL, TEAMLIFT, SWAP, FIELD, BRIDGE };
 static const char *const NAME[] = { "Knopf", "Schritt", "gehe auf", "fahre", "steige zu", "Schluesseltuer", "hole", "schiebe", "ziehe", "setze Ring", "warte", "stelle Mitstreiter auf", "rufe zurueck", "Mitstreiter drueckt, ich auf Aufzug", "weiter mit Figur", "Kraftfeld aufloesen", "Bruecke legen" };
 typedef struct { int kind, a, b, d; } Act;
-typedef struct { uint8_t *z; unsigned n; int parent, depth, novel, pen, cov, got, fell, hole; uint8_t *bits; unsigned sig; Act act; uint64_t h; bool done; } Node;
+typedef struct { uint8_t *z; unsigned n; int parent, depth, novel, pen, cov, got, fell, hole, open; uint8_t *bits; unsigned sig; Act act; uint64_t h; bool done; } Node;
 enum { MAXNODE = 400000, MAXT = 4000 };
 static World w;
 static Save s0, s1, s2;
@@ -54,7 +55,8 @@ static void unpack(const Node *q)
 }
 /* ---- the robot ---- */
 static Input in[4]; static const bool hum[4] = { true, false, false, false };
-static void sim(int n) { for (int i = 0; i < n; i++) { Char *c = &w.ch[0]; c->fitness = 65535; c->air = 0; c->poison = 0; c->noammo = 0; w.eggt = 0; w.nmon = 0; world_step(&w, in, hum, 1 / 60.f); in[0].use = in[0].reload = false; } }
+static void (*s_live)(int n);                                    /* durchspielen.c: steps with real monsters instead of the empty world */
+static void sim(int n) { if (s_live) { s_live(n); return; } for (int i = 0; i < n; i++) { Char *c = &w.ch[0]; c->fitness = 65535; c->air = 0; c->poison = 0; c->noammo = 0; w.eggt = 0; w.nmon = 0; world_step(&w, in, hum, 1 / 60.f); in[0].use = in[0].reload = false; } }
 static int nodecell(void)
 {
     const Char *c = &w.ch[0];
@@ -197,12 +199,39 @@ static int partlow(int k)                                        /* the area a t
     w.ch[0].x = a.x; w.ch[0].y = a.y; w.ch[0].z = a.z;
     return low;
 }
+/* Maps of the builder and drafts (not those of the original, whose results are written down): a lift that can be called from above and from below may stand anywhere,
+ * the search does not tell such states apart; a lock that has opened counts as much as a key; and crates that have no floor switch or hole in line are tried last. */
+static bool s_easy, s_call[32], s_lane[32], s_same[32];              /* s_same: this switch does the same, pressed or pressed again */
+static void shortcuts(void)
+{
+    memset(s_call, 0, sizeof s_call); memset(s_lane, 0, sizeof s_lane); memset(s_same, 0, sizeof s_same); if (!s_easy) return;
+    for (int k = 0; k < 32; k++) { const uint8_t *b = w.L.buttons[k]; s_same[k] = b[1] == b[2] && !memcmp(b + 4, b + 8, 4); }
+    for (int l = 0; l < 32; l++) if (w.lift[l].on && !w.lift[l].automove) {
+        int ends = 0;
+        for (int i = 0; i < CELLS; i++) {
+            const uint32_t v = w.L.c[i]; const int e = Z(i) == w.lift[l].lo ? 1 : Z(i) == w.lift[l].hi ? 2 : 0; if (!e || blk(v) || !(v & C_PANEL) || !PANELT(v)) continue;
+            const uint8_t *b = w.L.buttons[VARIANT(v)]; bool on = false; for (int o = 0; o < 2; o++) on |= b[1 + o] >= 9 && b[1 + o] <= 12 && b[1 + o] != 11 && (b[4 + o * 4] << 24 | b[5 + o * 4] << 16 | b[6 + o * 4] << 8 | b[7 + o * 4]) == 9294 + l * 10;
+            for (int d = 0; d < 4 && on; d++) { const int x = X(i) + DX[d], y = Y(i) + DY[d]; if (in3(x, y, Z(i)) && abs(x - w.lift[l].x) + abs(y - w.lift[l].y) <= 3 && kindof(x, y, Z(i)) >= 0 && shaft(idx3(x, y, Z(i))) < 0) ends |= e; }      /* close to the shaft: whoever wants to get in can press it */
+        }
+        s_call[l] = ends == 3;
+    }
+    for (int k = 0; k < 32; k++) for (int d = 0; d < 4 && w.L.blocks[k].cell; d++) {
+        const int c = w.L.blocks[k].cell; int x = X(c), y = Y(c);
+        for (int n = 0; n < 12; n++) { x += DX[d]; y += DY[d]; if (!in3(x, y, Z(c)) || kindof(x, y, Z(c)) < 0) break; const uint32_t v = cellat(&w, x, y, Z(c)); if ((v & M_FLOOR) == (C_FLOOR | 1u << 9) || !held(x, y, Z(c))) { s_lane[k] = true; break; } }
+    }
+}
+static int opened(void)                                          /* locks that are open by now: walls and fields gone, plates come, doors a switch has opened */
+{
+    int n = 0; for (int i = 0; i < CELLS; i++) { const uint32_t a = s0.c[i], b = w.L.c[i]; if (a == b) continue; n += ((a & C_BLOCK) && !(a & C_MOVES) && !(b & C_BLOCK)) || (!(a & C_FLOOR) && (b & C_FLOOR)); }
+    for (int k = 0; k < 32; k++) if (w.door[k].on && w.door[k].remote) n += w.door[k].open > .8f || w.door[k].st == 1;
+    return n;
+}
 static uint64_t hashof(int pos)
 {
     uint64_t h = 1;
     for (int k = 1; k < 4; k++) if (s_part[k]) { const Char *c = &w.ch[k]; h = mix(h, partlow(k) + 31337); for (int b = 0; b < BAG; b++) if (iskey(c->bag[b].id)) h += c->bag[b].id * 104729ull + c->bag[b].ammo * 15485863ull * c->bag[b].id; }
-    for (int i = 0; i < CELLS; i++) { uint32_t v = w.L.c[i] & ~(M_AUX | M_PANEL | 0x1Fu << 23 | 0x10u); if (v != (s0.c[i] & ~(M_AUX | M_PANEL | 0x1Fu << 23 | 0x10u))) h = mix(h, (uint64_t)v << 16 | (unsigned)i); if ((w.L.c[i] ^ s0.c[i]) & M_PANEL) h = mix(h, i + 77777); }
-    for (int i = 0; i < 32; i++) { const Door *d = &w.door[i]; const Lift *l = &w.lift[i]; if (d->on) h = mix(h, (d->open > .8f) | (d->st == 1) | d->locked << 1 | i << 4); if (l->on) h = mix(h, (int)(l->z * 2 + .3f) | l->dir << 8 | i << 12); }
+    for (int i = 0; i < CELLS; i++) { uint32_t v = w.L.c[i] & ~(M_AUX | M_PANEL | 0x1Fu << 23 | 0x10u); if (v != (s0.c[i] & ~(M_AUX | M_PANEL | 0x1Fu << 23 | 0x10u))) h = mix(h, (uint64_t)v << 16 | (unsigned)i); if ((w.L.c[i] ^ s0.c[i]) & M_PANEL && !(blk(w.L.c[i]) == 0 && s_same[VARIANT(w.L.c[i])])) h = mix(h, i + 77777); }
+    for (int i = 0; i < 32; i++) { const Door *d = &w.door[i]; const Lift *l = &w.lift[i]; if (d->on) h = mix(h, (d->open > .8f) | (d->st == 1) | d->locked << 1 | i << 4); if (l->on && (!s_call[i] || l->dir)) h = mix(h, (int)(l->z * 2 + .3f) | l->dir << 8 | i << 12); }
     const Char *c = &w.ch[0]; uint64_t sum = 0;
     for (int k = 0; k < BAG; k++) if (iskey(c->bag[k].id)) sum += c->bag[k].id * 7919ull + c->bag[k].ammo * 1299709ull * c->bag[k].id;
     h = mix(h, sum);
@@ -289,6 +318,7 @@ static int add(int parent, Act a)
     for (int k = 0; k < 32; k++) if (w.L.blocks[k].cell) { int dz = Z(s0.cell[k]) - Z(w.L.blocks[k].cell); if (dz > 0) q->fell += dz > 3 ? 1 : 4 - dz; }      /* the higher they pile up, the better */
     q->hole = s_blocks ? holedist() : 0;
     q->got = (parent >= 0 ? nd[parent].got : 0) + s_got + (a.kind == KEYDOOR) + (a.kind == SOCKET) + (a.kind == FIELD);
+    if (s_easy) { q->open = opened(); if (parent >= 0 && q->open > nd[parent].open) q->got++; }
     if (a.kind == BRIDGE) q->pen += novel <= 1 ? 70 : 10; if (a.kind == BRIDGE && novel <= 1) q->novel = 0;
     if (parent >= 0 && a.kind != BRIDGE) for (int k = parent; k > 0; k = nd[k].parent) if (nd[k].act.kind == BRIDGE) q->pen += 12;       /* they are few: spare them */                        /* a bridge to nowhere */
     q->sig = (unsigned)((q->cov * 31 + q->got * 1009 + q->fell * 4001) & 0xFFFF); q->parent = parent; q->depth = parent >= 0 ? nd[parent].depth + 1 : 0; q->novel = novel; q->pen = 5 * (visits(projof(odd ? pos + CELLS : low)) - 1) - extra; q->act = a; q->h = h;
@@ -343,7 +373,8 @@ static int expand(int k)
         if (sh >= 0 && w.lift[sh].dir && liftat(b, .25f) < 0) {                          /* a lift comes by */
             TRY(((Act){ BOARD, b, i, d }), GOTO(i); sim(1); int f = 0; for (; f < 60 * 60 && fabsf(w.lift[sh].z - z) > .04f; f++) sim(1); if (f >= 60 * 60) continue; put(b); sim(2));
         }
-        if (s_blocks && (w.L.c[b] & C_MOVES) && blk(w.L.c[b]) <= 1 && !odd) {
+        int crate = -1; if (s_blocks == 2) for (int e = 0; e < 32; e++) if (w.L.blocks[e].cell == b) crate = e;
+        if (s_blocks && (w.L.c[b] & C_MOVES) && blk(w.L.c[b]) <= 1 && !odd && (s_blocks == 1 || (crate >= 0 && s_lane[crate]))) {
             for (int pull = 0; pull < 2; pull++) {                                        /* the same block several cells in a row counts as one step */
                 unpack(q); s_dirty = true; memset(in, 0, sizeof in); GOTO(i);
                 int at = i, box = b;
@@ -367,11 +398,11 @@ static int expand(int k)
         unpack(q);
         if (items_has(&w.ch[0], 92) && kindof(x, y, z) == 0 && shaft(b) < 0 && !held(x, y, z) && !pressed[b] && !(w.L.c[b - AREA] & C_OPAQUE)) { pressed[b] = 1; TRY(((Act){ BRIDGE, b, i, d }), GOTO(i); sim(2); w.ch[0].yaw = d * 1.5707963f; psi_bag(&w, 0, 92); sim(10)); }
         unpack(q);
-        if (w.L.style == 4 && (w.L.c[b] & (0xF0000000u | C_AUX)) == C_AUX && rings() && !pressed[b]) { pressed[b] = 1; TRY(((Act){ SOCKET, b, i, d }), GOTO(i); sim(2); w.ch[0].yaw = d * 1.5707963f; int r0 = w.rings; in[0].use = true; sim(10); if (w.rings == r0) break); }
+        if (!hatches(&w.L) && (w.L.c[b] & (0xF0000000u | C_AUX)) == C_AUX && rings() && !pressed[b]) { pressed[b] = 1; TRY(((Act){ SOCKET, b, i, d }), GOTO(i); sim(2); w.ch[0].yaw = d * 1.5707963f; int r0 = w.rings; in[0].use = true; sim(10); if (w.rings == r0) break); }
     }
     if (!odd) for (int j = 0; j < nt; j++) {                     /* one at the button, the other on the platform */
         unpack(q); int t = tg[j].cell, sh = liftat(t, .25f);
-        if (sh < 0 || w.lift[sh].dir) continue;
+        if (sh < 0 || w.lift[sh].dir || s_call[sh]) continue;
         static uint8_t twice[CELLS]; memset(twice, 0, sizeof twice);
         for (int m = 0; m < n; m++) for (int d = 0; d < 4; d++) {
             int x = X(list[m]) + DX[d], y = Y(list[m]) + DY[d]; if (!in3(x, y, Z(list[m]))) continue;
@@ -435,6 +466,7 @@ static int solve(int map, int limit)
     nn = 0; s_hit = -1; s_cur = NULL; memset(seen, 0, sizeof seen); memset(seenk, 0, sizeof seenk); memset(s_proj, 0, sizeof s_proj); memset(s_hash, 0, sizeof *s_hash * s_hn);
     w.monmode = MON_PEACE; w.follow = false; w.active = 0;
     if (!world_load(&w, map)) return -1;
+    memset(in, 0, sizeof in);                                   /* the last replay may have left the stick pushed */
     w.fx = 0; w.goal = 1; w.L.ntrig = 0; w.nmon = 0;
     memset(s_opens, 0, sizeof s_opens); for (int k = 0; k < 32; k++) if (w.door[k].on && w.door[k].key) s_opens[w.door[k].key & 255] = true;
     memset(w.sentry, 0, sizeof w.sentry);
@@ -449,8 +481,8 @@ static int solve(int map, int limit)
     }
     w.ch[0].lastcell = nodecell();
     if (s_goalrings) { static const int R[4] = { 29, 67, 68, 69 }; for (int k = 0; k < 4; k++) w.ch[0].bag[k] = (Slot){ R[k], 0, 1, 0 }; }
-    for (int i = 0; i < CELLS; i++) { uint32_t v = w.L.c[i]; if ((v & C_AUX) && AUXT(v) >= 2 && AUXT(v) <= 6 && !iskey(w.L.c3[i] & 255)) w.L.c[i] &= ~C_AUX; if ((v & C_AUX) && !AUXT(v) && w.L.style != 4) w.L.c[i] |= 1u << 28; }      /* only what opens something counts; eggs have been shot */
-    sim(60);
+    for (int i = 0; i < CELLS; i++) { uint32_t v = w.L.c[i]; if ((v & C_AUX) && AUXT(v) >= 2 && AUXT(v) <= 6 && !iskey(w.L.c3[i] & 255)) w.L.c[i] &= ~C_AUX; if ((v & C_AUX) && !AUXT(v) && hatches(&w.L)) w.L.c[i] |= 1u << 28; }      /* only what opens something counts; eggs have been shot */
+    sim(60); shortcuts();
     memset(&s0, 0, sizeof s0); Node first = { 0 }; memset(&nd[0], 0, sizeof nd[0]);
     memcpy(s0.c, w.L.c, sizeof s0.c); memcpy(s0.c2, w.L.c2, sizeof s0.c2); memcpy(s0.c3, w.L.c3, sizeof s0.c3); for (int i = 0; i < 32; i++) s0.cell[i] = w.L.blocks[i].cell; (void)first;
     add(-1, (Act){ 0 });
@@ -499,9 +531,11 @@ static void report(void)                                         /* what has nev
 }
 /* ---- the same solution once more, but walked with the stick like a player does it ---- */
 static char s_why[200];
+static int s_trace[6000], s_ntrace = -1;                         /* WEG=1: every cell of the replay, one after the other (tools/kartenbogen.py) */
 static void stepf(void)
 {
     sim(1); s_clock += 1 / 60.f;
+    if (s_ntrace >= 0 && s_ntrace < 6000) { const int c = nodecell(); if (!s_ntrace || s_trace[s_ntrace - 1] != c) s_trace[s_ntrace++] = c; }
     if ((int)(s_clock * 60) % 6) return;
     int at = nodecell(); grab(at);                                  /* keys beside the way: picking things up has its own test */
     for (int d = 0; d < 4; d++) { int x = X(at) + DX[d], y = Y(at) + DY[d]; if (in3(x, y, Z(at))) { int b = blk(cellat(&w, x, y, Z(at))); if (b > 1 && b != 20 && b != 21) grab(idx3(x, y, Z(at))); } }
@@ -565,14 +599,29 @@ static bool walkto(int to, float limit)
     snprintf(s_why, sizeof s_why, "Zeit um auf dem Weg nach %d,%d,%d", X(to), Y(to), Z(to));
     return false;
 }
+static void press_(int d, bool pull);
+static bool callit(int q, int from)                              /* a lift that stands at the other end: press the button for it on this floor, as the search takes for granted (s_call), and come back */
+{
+    for (int i = Z(from) * AREA; i < (Z(from) + 1) * AREA; i++) {
+        const uint32_t v = w.L.c[i]; if (blk(v) || !(v & C_PANEL) || !PANELT(v)) continue; const uint8_t *b = w.L.buttons[VARIANT(v)]; bool on = false;
+        for (int o = 0; o < 2; o++) on |= b[1 + o] >= 9 && b[1 + o] <= 12 && b[1 + o] != 11 && (b[4 + o * 4] << 24 | b[5 + o * 4] << 16 | b[6 + o * 4] << 8 | b[7 + o * 4]) == 9294 + q * 10;
+        for (int d = 0; d < 4 && on; d++) {
+            const int x = X(i) - DX[d], y = Y(i) - DY[d], k = idx3(x, y, Z(i)); if (!in3(x, y, Z(i)) || kindof(x, y, Z(i)) || shaft(k) >= 0 || (k != nodecell() && !walkto(k, 30))) continue;
+            press_(d, false); return nodecell() == from || walkto(from, 60);
+        }
+    }
+    return false;
+}
 static bool enterlift(int cell, int from)                        /* waits beside the shaft until the platform is there, then goes in */
 {
     int q = shaft(cell); Char *c = &w.ch[0];
     if (nodecell() != from && platform() < 0 && !walkto(from, 90)) return false;
+    int calls = 0;
     for (float t = 0; t < 70; t += 1 / 60.f) {
         const Lift *l = &w.lift[q]; float dz = l->z - c->z;
         memset(in, 0, sizeof in);
         if (platform() == q) return true;
+        if (s_call[q] && !l->dir && fabsf(l->z - Z(from)) > .1f && calls < 3 && platform() < 0) { calls++; if (!callit(q, from)) calls = 3; continue; }
         float dx = l->x + .5f - c->x, dy = l->y + .5f - c->y;
         bool now = (dz < .2f && dz > -1.2f) || (dz <= -1.2f && !l->dir) || hypotf(dx, dy) < .6f;
         if (now && hypotf(dx, dy) > .03f) { turn(atan2f(dx, -dy)); in[0].my = hypotf(dx, dy) < .2f ? .4f : 1; }
@@ -585,13 +634,19 @@ static void still(int n) { for (int k = 0; k < n; k++) { memset(in, 0, sizeof in
 static void press_(int d, bool pull) { for (int k = 0; k < 12; k++) { memset(in, 0, sizeof in); turn(d * 1.5707963f); stepf(); } memset(in, 0, sizeof in); if (pull) in[0].reload = true; else in[0].use = true; stepf(); still(2); }
 static bool replay(int end)
 {
-    static int st[3000]; int n = 0; s_clock = 0; *s_why = 0;
+    static int st[3000]; int n = 0; s_clock = 0; *s_why = 0; s_ntrace = getenv("WEG") ? 0 : -1;
     for (int k = end; k >= 0 && nd[k].parent >= 0 && n < 3000; k = nd[k].parent) st[n++] = k;
     unpack(&nd[0]); s_dirty = true; w.msgt = 0; s_cur = NULL;
+    for (int i = 0; i < CELLS && s_easy; i++) if (iskey(s0.c3[i] & 255) && (s0.c[i] & C_AUX) && !(w.L.c[i] & C_AUX)) {        /* the search has them in its pocket from the first moment on: back to where they lie */
+        for (int b = 0; b < BAG; b++) if (w.ch[0].bag[b].id == (int)(s0.c3[i] & 255)) { memset(&w.ch[0].bag[b], 0, sizeof(Slot)); break; }
+        w.L.c[i] = s0.c[i]; w.L.c3[i] = s0.c3[i]; }
     for (int j = n - 1; j >= 0; j--) {
         static Save keep; (void)keep; static World kw; kw = w; s_cur = NULL; unpack(&nd[st[j]]); int goal = nodecell(), bl[32]; bool dl[32]; for (int e = 0; e < 32; e++) bl[e] = w.L.blocks[e].cell, dl[e] = w.door[e].locked; w = kw; s_cur = NULL; s_alt = -1;
         Act a = nd[st[j]].act; Char *c = &w.ch[0]; bool ok = true; const int d = a.d & 3;
-        for (int k = 0; k < CELLS; k++) if ((w.L.c[k] & C_AUX) && AUXT(w.L.c[k]) >= 2 && AUXT(w.L.c[k]) <= 6 && iskey(w.L.c3[k] & 255)) { int at = nodecell(); flood(at); bool by = false; for (int q = 0; q < s_n; q++) if (s_dist[s_list[q]] == 0 && (s_list[q] == k || (Z(k) == Z(s_list[q]) && abs(X(k) - X(s_list[q])) + abs(Y(k) - Y(s_list[q])) == 1))) by = true; if (by) grab(k); }        /* things in reach: picking up has its own test */
+        for (int k = 0; k < CELLS; k++) if ((w.L.c[k] & C_AUX) && AUXT(w.L.c[k]) >= 2 && AUXT(w.L.c[k]) <= 6 && iskey(w.L.c3[k] & 255)) { int at = nodecell(); flood(at); int by = -1; for (int q = 0; q < s_n; q++) if (s_dist[s_list[q]] == 0 && (s_list[q] == k || (Z(k) == Z(s_list[q]) && abs(X(k) - X(s_list[q])) + abs(Y(k) - Y(s_list[q])) == 1)) && (by < 0 || s_step[s_list[q]] < s_step[by])) by = s_list[q];
+            if (by < 0) continue;                                /* things in reach: picking up has its own test; on the maps of the builder somebody walks there */
+            if (s_easy && platform() < 0 && !oddpos(at) && !walkto(by, 120)) { printf("  Nachspielen: Schluessel %d,%d,%d nicht zu erlaufen: %s\n", X(k), Y(k), Z(k), s_why); return false; }
+            grab(k); }
         switch (a.kind) {
         case PRESS: case KEYDOOR: case FIELD: case BRIDGE: case SOCKET:
             if (nodecell() != a.b && platform() < 0) ok = walkto(a.b, 90);
@@ -629,6 +684,7 @@ static bool replay(int end)
         if (!ok && getenv("SPUR")) { int at = nodecell(); for (int q = 1; q >= -2; q--) { printf("   Ebene %d", Z(at) + q); for (int d = 0; d < 4; d++) for (int e = 0; e < 4; e++) { int i = at + q * AREA + (DX[d] + DY[d] * MW) * e; if ((e || !d) && i >= 0 && i < CELLS) printf(" %d,%d:%x/%d%s", X(i), Y(i), w.L.c[i], kindof(X(i), Y(i), Z(i)), held(X(i), Y(i), Z(i)) ? "h" : ""); } printf("\n"); } }
         if (!ok) { printf("  Nachspielen scheitert bei Schritt %d von %d: ", n - j, n); show(&a); printf("; %s\n", s_why); return false; }
     }
+    if (s_ntrace >= 0) { printf("Weg:"); for (int k = 0; k < s_ntrace; k++) printf(" %d,%d,%d", X(s_trace[k]), Y(s_trace[k]), Z(s_trace[k])); putchar('\n'); }
     if (s_ziel >= 0) return walkto(s_ziel, 90);
     return finished();
 }
@@ -700,27 +756,253 @@ static int playplan(const char *file)
     printf("Plan fuer Karte %d: alle Schritte gehen, draussen %d\n", map, w.nexit);
     return w.nexit ? 0 : 1;
 }
+/* ---- map files, and "siegel": is every lock needed? ----
+ * loeser <data> datei <x.map> ...                 solves and replays files (drafts); a number = a map of the original
+ * loeser <data> siegel <code | x.map | number> ... or  siegel zufall <n> [from]
+ *   Takes one lock after the other out of the map for good (the key is gone, the button or floor switch does nothing) and looks for a way out again,
+ *   once as in the original and once with swimming and pulling up, which only this port allows. Locks = keys that a door asks for, dissolver and bridge
+ *   items, buttons and floor switches that move walls, floors, doors or fields. Call buttons of lifts are not locks. */
+static uint8_t s_mapbuf[GEN_SIZE], s_mapsav[GEN_SIZE];
+static bool loadmap(const char *name, char lab[24])
+{
+    GenSet g; const uint8_t *m = NULL; static Blob b; FILE *f;
+    snprintf(lab, 24, "%s", strlen(name) > 22 ? name + strlen(name) - 22 : name);
+    if (name[0] >= '0' && name[0] <= '9' && strlen(name) <= 2) { char p[32]; snprintf(p, sizeof p, "Maps/%02d.map", atoi(name)); if (data_file(p, &b) && b.n >= GEN_SIZE) m = b.p; }
+    else if (gen_decode(name, &g)) { if (gen_build(&g)) m = g_genmap; }
+    else if ((f = fopen(name, "rb"))) { if (fread(s_mapsav, 1, GEN_SIZE, f) == GEN_SIZE) m = s_mapsav; fclose(f); }
+    if (!m) { printf("%s: keine Karte\n", name); return false; }
+    memmove(s_mapsav, m, GEN_SIZE); memcpy(s_mapbuf, s_mapsav, GEN_SIZE); g_genmap = s_mapbuf; data_extra(GEN_MAP);
+    int n = strlen(name) <= 2 ? atoi(name) : 0; s_goalrings = n == 21 ? 4 : 0; s_needring = n == 4 || n == 11 || n == 17 || n == 18; s_easy = !n && !getenv("ALLES");
+    return true;
+}
+enum { SHUT, WAYOUT, UNSURE };
+static int attempt(int team, int blocks, int duo, int swim, int *end)       /* is there a way out with these means? */
+{
+    const int lim = getenv("LIM") ? atoi(getenv("LIM")) : 3000; int r = -1, v = s_verbose;
+    s_team = team; s_duo = duo; s_swim = swim; s_verbose = 0;
+    for (s_blocks = blocks && s_easy ? 2 : blocks; r < 0; s_blocks = 1) {
+        for (s_strat = 0; s_strat < (getenv("ST") ? 1 : s_blocks == 2 ? 2 : 4) && r < 0; s_strat++) { r = solve(GEN_MAP, lim); if (r == -1) break; }
+        if (s_blocks < 2 || r >= 0) break;
+    }
+    s_verbose = v; if (end) *end = r;
+    return r >= 0 ? WAYOUT : r == -1 && nn < MAXNODE - 2000 ? SHUT : UNSURE;
+}
+static bool relaxed(bool swim);
+static bool s_fixed;                                             /* relaxed(): nobody touches a block */
+/* The series with fewer means ends only when every state has been seen or the limit is reached, which takes long where a block has to be moved. The proof that they cannot be enough takes
+ * milliseconds: skip those. On the map of the builder or from a file only. */
+static uint8_t s_shut[4];
+static void proofs(void) { memset(s_shut, 0, sizeof s_shut); }
+static bool skipped(const uint8_t *ph)
+{
+    const int k = ph[1] | ph[3] << 1; if (getenv("KREUZ") || getenv("ALLES")) return false;
+    if (!s_shut[k]) { s_fixed = !ph[1]; s_shut[k] = relaxed(ph[3]) ? 1 : 2; s_fixed = false; }
+    return s_shut[k] == 2;
+}
+static int solvefile(const char *lab)                            /* the same order as the series; >= 0 = end of the solution */
+{
+    static const uint8_t PH[8][4] = { {0,0,0,0}, {1,0,0,0}, {0,1,0,0}, {1,1,0,0}, {0,0,1,0}, {0,1,1,0}, {0,1,0,1}, {0,1,1,1} }; int r = -1, k = SHUT; proofs();
+    for (int ph = getenv("PH") ? atoi(getenv("PH")) : 0; ph < (getenv("BIS") ? atoi(getenv("BIS")) : 8) && r < 0; ph++) if (!skipped(PH[ph])) k = attempt(PH[ph][0], PH[ph][1], PH[ph][2], PH[ph][3], &r);
+    printf("%s: %s", lab, r >= 0 ? "geloest" : k == SHUT ? "KEINE LOESUNG" : "Grenze erreicht");
+    if (r >= 0) printf(", %d Schritte%s%s%s%s", nd[r].depth, s_duo ? " mit zwei Figuren" : "", s_swim ? " NUR SCHWIMMEND" : "", s_blocks ? " mit Kisten" : "", s_team ? " mit Mitstreitern auf Schaltern" : "");
+    putchar('\n');
+    return r;
+}
+/* A proof that something is shut needs no search: what has been opened stays open, a floor that can be there and can be gone is both at once, blocks lie
+ * wherever they could be pushed, lifts are on every level. Whoever does not get out with all that does not get out at all; the other way round it says nothing. */
+static bool s_all; static uint8_t s_reached[CELLS];              /* relaxed(): do not stop at the exit, keep what has been reached */
+static uint8_t s_opt[CELLS];                                     /* 1 = there may be something to stand on, 2 = the floor may be gone */
+static bool relaxed(bool swim)
+{
+    static uint8_t in_[CELLS], box[CELLS], done[32]; static int q[CELLS], start[4]; bool key[256] = { false }, bridge = false, out = false; int ns = 0;
+    s_team = s_blocks = s_duo = 0; s_swim = swim; s_strat = 0; solve(GEN_MAP, 0); unpack(&nd[0]); s_dirty = true;
+    memset(s_opt, 0, sizeof s_opt); memset(done, 0, sizeof done); memset(box, 0, sizeof box);
+    for (int k = 0; k < BAG; k++) key[w.ch[0].bag[k].id] = true; key[0] = false;          /* what lay within reach has been picked up already */
+    for (int k = 0; k < 4; k++) start[ns++] = idx3(w.L.start[k][0], w.L.start[k][1], w.L.start[k][2]);
+    for (int l = 0; l < 32; l++) if (w.lift[l].on) for (int z = w.lift[l].lo; z <= w.lift[l].hi; z++) { const int i = idx3(w.lift[l].x, w.lift[l].y, z); s_opt[i] |= 3; if (blk(w.L.c[i]) == B_PIPE) w.L.c[i] &= ~(C_BLOCK | C_OPAQUE); }      /* its piston is no obstacle: it goes down with it */
+    for (;;) {
+        bool more = false; int h = 0, t = 0; memset(in_, 0, sizeof in_);
+        #define GET(I) do { int i_ = (I); if (i_ >= 0 && !in_[i_]) { in_[i_] = 1; q[t++] = i_; } } while (0)
+        for (int k = 0; k < ns; k++) GET(start[k]);
+        while (h < t) {
+            const int i = q[h++], x = X(i), y = Y(i), z = Z(i); const uint32_t a = w.L.c[i];
+            if (blk(a) == B_EXIT) { out = true; if (!s_all) return true; continue; }
+            if (blk(a) == B_TELEPORT) GET((int)(w.L.c3[i] & 0xFFFF) >> 2);
+            int sh = shaft(i); if (sh >= 0) for (int k = w.lift[sh].lo; k <= w.lift[sh].hi; k++) GET(idx3(x, y, k));
+            if (swim && (a & C_WATER)) { if (WATERT(a) == 3 && z + 1 < MH && kindof(x, y, z + 1) >= 0) GET(i + AREA); if (z && kindof(x, y, z - 1) >= 0) GET(i - AREA); }
+            for (int d = -1; d < 4; d++) {
+                const int A = d < 0 ? x : x + DX[d], B = d < 0 ? y : y + DY[d]; if (!in3(A, B, z)) continue;
+                if (d >= 0) {
+                    if (stair(a) && (int)AUXT(a) - 8 == d && blk(cellat(&w, A, B, z)) == 16 + d && z + 1 < MH && kindof(A, B, z + 1) >= 0) GET(idx3(A, B, z + 1));
+                    if (z > 0 && blk(cellat(&w, x, y, z - 1)) == 16 + ((d + 2) & 3)) { uint32_t l = cellat(&w, A, B, z - 1); if ((l & C_AUX) && AUXT(l) == 8u + ((d + 2) & 3) && kindof(A, B, z - 1) >= 0) GET(idx3(A, B, z - 1)); }
+                    if (swim && (a & C_WATER) && WATERT(a) == 3 && z + 1 < MH && kindof(x, y, z + 1) >= 0 && kindof(A, B, z + 1) >= 0) GET(idx3(A, B, z + 1));
+                }
+                int air = 0; bool wet = false;
+                for (int k = z; k >= 0; k--) {                   /* into the cell and down; d = -1: the floor under the feet goes away */
+                    if (kindof(A, B, k) < 0) break;
+                    const int c = idx3(A, B, k); const uint32_t v = w.L.c[c];
+                    if ((v & C_WATER) && WATERT(v) >= 1) wet = true; else if (k < z) air++;
+                    if (air > 3 && !wet) break;
+                    const bool st = held(A, B, k); if (st || (s_opt[c] & 1) || bridge || blk(v) == B_TELEPORT || blk(v) == B_EXIT) GET(c);
+                    if (st && !(s_opt[c] & 2)) break;
+                }
+            }
+        }
+        /* what has come within reach by now */
+        #define OPEN(I) do { int i_ = (I); if (blk(w.L.c[i_]) != B_NONE) { w.L.c[i_] &= ~(C_BLOCK | C_OPAQUE); if (i_ + AREA < CELLS) s_opt[i_ + AREA] |= 3; more = true; } } while (0)
+        for (int e = 0; e < t; e++) for (int d = -1; d < 4; d++) {
+            const int i = q[e], x = X(i) + (d < 0 ? 0 : DX[d]), y = Y(i) + (d < 0 ? 0 : DY[d]); if (!in3(x, y, Z(i))) continue;
+            const int c = idx3(x, y, Z(i)); const uint32_t v = w.L.c[c]; int b = -1;
+            if ((v & C_AUX) && AUXT(v) >= 2 && AUXT(v) <= 6 && !key[w.L.c3[c] & 255]) { key[w.L.c3[c] & 255] = true; more = true; }
+            if (d >= 0 && blk(v) == 0 && (v & C_PANEL) && PANELT(v)) b = VARIANT(v); if (d < 0 && c >= AREA && (v & M_FLOOR) == (C_FLOOR | 1u << 9)) b = VARIANT(w.L.c[c - AREA]);
+            if (d >= 0 && !s_fixed && (v & C_MOVES) && blk(v) >= 0 && !box[c]) {       /* a block: everywhere it could be pushed to there may be something to stand on */
+                static int bq[CELLS]; static uint8_t been[CELLS]; int bh = 0, bt = 0; memset(been, 0, sizeof been); box[c] = 1; OPEN(c); w.L.c[c] &= ~C_MOVES; been[c] = 1; bq[bt++] = c;
+                while (bh < bt) { int g = bq[bh++]; if (g + AREA < CELLS && !(s_opt[g + AREA] & 1)) { s_opt[g + AREA] |= 3; more = true; } for (int f = 0; f < 5; f++) { int p = X(g) + (f < 4 ? DX[f] : 0), r = Y(g) + (f < 4 ? DY[f] : 0), z = Z(g) - (f == 4); if (!in3(p, r, z)) continue; int n = idx3(p, r, z); if (!been[n] && (kindof(p, r, z) >= 0 || (w.L.c[n] & C_MOVES))) { been[n] = 1; bq[bt++] = n; } } }
+            }
+            if (b >= 0 && !done[b]) {
+                const uint8_t *s = w.L.buttons[b]; done[b] = 1; more = true;
+                for (int o = 0; o < 2 && s[0]; o++) {
+                    const uint32_t v = (uint32_t)s[4 + o * 4] << 24 | s[5 + o * 4] << 16 | s[6 + o * 4] << 8 | s[7 + o * 4]; const int act = s[1 + o], g = (int)(v - 27936) / 4;
+                    if (act >= 1 && act <= 6 && v >= 27936 && g < CELLS) { if (act <= 3) { s_opt[g] |= act == 1 ? 1 : act == 2 ? 2 : 3; } else { if (g + AREA < CELLS) s_opt[g + AREA] |= 3; if (act > 4) OPEN(g); } }
+                    if (act >= 14 && act <= 18 && v >= 9616 && v < 10000) { Door *p = &w.door[(v - 9616) / 12]; p->locked = false; p->remote = false; w.anim[p->cell][0] = 255; }
+                }
+            }
+        }
+        for (int k = 0; k < 32; k++) if (w.door[k].on && w.door[k].key && w.door[k].locked && key[w.door[k].key & 255]) { w.door[k].locked = false; if (!w.door[k].remote) w.anim[w.door[k].cell][0] = 255; more = true; }
+        if (key[91]) for (int i = 0; i < CELLS; i++) if (blk(w.L.c[i]) == B_REPEL) OPEN(i);
+        if (key[92] && !bridge) bridge = more = true;
+        for (int i = AREA; i < CELLS; i++) if ((s_opt[i] & 2) && (w.L.c[i] & C_FLOOR) && FLOORT(w.L.c[i]) == 0) { w.L.c[i] &= ~C_FLOOR; s_opt[i] |= 1; more = true; }       /* the kind of floor that can vanish must not stop a swimmer either */
+        if (!more) { memcpy(s_reached, in_, sizeof s_reached); return out; }
+    }
+}
+typedef struct { int kind, id, cell; } Lock;                     /* kind 0 key, 1 button, 2 floor switch */
+static int targets(const Lock *l, int out[8])                    /* what this solution opens: doors, walls, plates of a bridge */
+{
+    int n = 0; if (!l->kind) { for (int k = 0; k < 32 && n < 8; k++) if (w.door[k].on && w.door[k].key == l->id) out[n++] = w.door[k].cell; return n; }
+    const uint8_t *b = w.L.buttons[l->id];
+    for (int o = 0; o < 2; o++) { const uint32_t v = (uint32_t)b[4 + o * 4] << 24 | b[5 + o * 4] << 16 | b[6 + o * 4] << 8 | b[7 + o * 4]; const int act = b[1 + o]; if (o && v == ((uint32_t)b[4] << 24 | b[5] << 16 | b[6] << 8 | b[7])) break; if (act >= 1 && act <= 6 && v >= 27936 && (v - 27936) / 4 < CELLS) out[n++] = (int)(v - 27936) / 4; else if (act >= 14 && act <= 18 && v >= 9616 && v < 10000) out[n++] = w.door[(v - 9616) / 12].cell; }
+    return n;
+}
+/* A lock without which there is a way out is a fault, unless something lies behind it (a treasure) or it is a short cut: a switch right beside its own door, on the side one comes to by another way.
+ * All this is read from the finished map; what the builder calls a lock does not matter. */
+static int s_sum[6];                                             /* of the whole run: locks, needed, treasures, short cuts, got around, unclear */
+static int seals(const char *lab)                                /* number of faults */
+{
+    Lock lk[96]; int n = 0, bad = 0, need = 0, side = 0, cut = 0, round_ = 0, open_ = 0; bool blocks = false; static uint8_t full[CELLS], aux[CELLS];
+    memcpy(s_mapbuf, s_mapsav, GEN_SIZE); g_genmap = s_mapbuf;
+    int r = solvefile(lab);
+    if (r < 0) return 1;
+    const bool wet = s_swim; bad += wet; if (wet) printf("%s: NUR SCHWIMMEND zu loesen\n", lab);
+    if (getenv("KREUZ")) { s_fixed = !s_blocks; const bool can = relaxed(wet); s_fixed = false; if (!can) { bad++; printf("  %s: WIDERSPRUCH: geloest, der Beweis sagt aber unmoeglich\n", lab); } }
+    world_load(&w, GEN_MAP);
+    bool have[256] = { false }; for (int i = 0; i < CELLS; i++) { uint32_t v = w.L.c[i]; const bool box = (v & C_AUX) && AUXT(v) >= 2 && AUXT(v) <= 6; aux[i] = box ? 1 : (v & C_AUX) && AUXT(v) <= 1 ? 2 : 0; if (box) have[w.L.c3[i] & 255] = true; blocks |= (v & C_MOVES) != 0; }
+    for (int id = 1; id < 256; id++) if (have[id]) { bool asked = id == 91 || id == 92; for (int k = 0; k < 32; k++) asked |= w.door[k].on && w.door[k].locked && w.door[k].key == id; if (!asked && id >= 70 && id <= 76) { printf("  %s: Schluessel %d: KEINE TUER fragt nach ihm\n", lab, id); bad++; } if (asked && n < 90) lk[n++] = (Lock){ 0, id, 0 }; }
+    for (int i = 0; i < CELLS && n < 90; i++) {
+        uint32_t v = w.L.c[i]; const bool bt = blk(v) == 0 && (v & C_PANEL) && PANELT(v), fs = i >= AREA && (v & M_FLOOR) == (C_FLOOR | 1u << 9); if (!bt && !fs) continue;
+        const int k = VARIANT(bt ? v : w.L.c[i - AREA]); const uint8_t *b = w.L.buttons[k]; bool does = false, dup = false;
+        for (int o = 1; o < 3; o++) does |= (b[o] >= 1 && b[o] <= 6) || (b[o] >= 14 && b[o] <= 18);
+        for (int q = 0; q < n; q++) if (lk[q].kind && lk[q].id == k) dup = true;
+        if (does && !dup) lk[n++] = (Lock){ bt ? 1 : 2, k, i };
+    }
+    for (int k = 0; k < 32; k++) if (w.door[k].on && w.door[k].locked && w.door[k].key != 255 && !have[w.door[k].key & 255]) { printf("  %s: Tuer %d,%d,%d: KEIN SCHLUESSEL auf der Karte (%d)\n", lab, X(w.door[k].cell), Y(w.door[k].cell), Z(w.door[k].cell), w.door[k].key); bad++; }
+    s_all = true; relaxed(wet); s_all = false; memcpy(full, s_reached, sizeof full);
+    for (int q = 0; q < n; q++) {
+        int tg[8], nt = (world_load(&w, GEN_MAP), targets(&lk[q], tg));
+        memcpy(s_mapbuf, s_mapsav, GEN_SIZE);
+        if (!lk[q].kind) { for (int i = 0; i < CELLS; i++) { uint8_t *c = s_mapbuf + 28478 + i * 4, *c3 = s_mapbuf + 114958 + i * 4; if ((c[3] & C_AUX) && (c[0] >> 4) >= 2 && (c[0] >> 4) <= 6 && c3[3] == lk[q].id) c[3] &= (uint8_t)~C_AUX, c3[3] = 0; } }
+        else { uint8_t *b = s_mapbuf + 542 + 8398 + lk[q].id * 28; b[1] = b[2] = 0; }
+        g_genmap = s_mapbuf;
+        /* the freest player first: if everything has been tried and there is no way, the lesser ones have none either */
+        const bool cross = getenv("KREUZ") != NULL;              /* the search has to agree with the proof */
+        int all = !relaxed(true) ? SHUT : UNSURE, dry = !relaxed(false) ? SHUT : UNSURE; const int pa = all, pd = dry;
+        if (dry == UNSURE || cross) { dry = attempt(1, 0, 0, 0, NULL); if (dry != WAYOUT && blocks) dry = attempt(0, 1, 0, 0, NULL) == WAYOUT ? WAYOUT : dry == SHUT ? SHUT : UNSURE; }
+        if (all == UNSURE || cross) { all = dry == WAYOUT ? WAYOUT : attempt(1, 0, 0, 1, NULL); if (all != WAYOUT && blocks) all = attempt(0, 1, 0, 1, NULL) == WAYOUT ? WAYOUT : UNSURE; }
+        if ((pa == SHUT && all == WAYOUT) || (pd == SHUT && dry == WAYOUT)) { printf("  WIDERSPRUCH bei Schloss %d: Beweis zu, Suche findet einen Weg\n", lk[q].id); bad++; } else { if (pa == SHUT) all = SHUT; if (pd == SHUT) dry = SHUT; }
+        char t[120], res[160]; bool fault = false; const char *what = lk[q].kind == 0 ? "Schluessel" : lk[q].kind == 1 ? "Knopf" : "Bodenschalter";
+        if (lk[q].kind) snprintf(t, sizeof t, "%s %d,%d,%d", what, X(lk[q].cell), Y(lk[q].cell), Z(lk[q].cell)); else snprintf(t, sizeof t, "%s %d", what, lk[q].id);
+        if (nt) snprintf(t + strlen(t), 40, " fuer %d,%d,%d", X(tg[0]), Y(tg[0]), Z(tg[0]));
+        if (all == SHUT) { snprintf(res, sizeof res, "noetig: ohne ihn kein Weg zum Ausgang"); need++; }
+        else if (all == UNSURE && dry != WAYOUT) { snprintf(res, sizeof res, "UNKLAR: Grenze erreicht"); open_++; }
+        else if (dry == WAYOUT || wet) {
+            int cells = 0, things = 0; bool near = false, shut = true; s_all = true; relaxed(wet); s_all = false;
+            for (int i = 0; i < CELLS; i++) if (full[i] && !s_reached[i]) { bool own = false; for (int k = 0; k < nt; k++) own |= i == tg[k] || i == tg[k] + AREA; if (own) continue; cells++; bool by = aux[i] == 1; for (int d = 0; d < 4; d++) { int x = X(i) + DX[d], y = Y(i) + DY[d]; by |= in3(x, y, Z(i)) && !full[idx3(x, y, Z(i))] && aux[idx3(x, y, Z(i))] == 1; } things += by; }
+            for (int k = 0; k < nt && lk[q].kind; k++) near |= abs(X(tg[k]) - X(lk[q].cell)) + abs(Y(tg[k]) - Y(lk[q].cell)) <= 4 && abs(Z(tg[k]) - Z(lk[q].cell)) < 2;
+            for (int k = 0; k < nt && lk[q].kind; k++) shut &= !s_reached[tg[k]];        /* reached although nobody has opened it: it was never shut */
+            if (things) { snprintf(res, sizeof res, "Schatz: dahinter %d Felder mit %d Behaeltern", cells, things); side++; }
+            else if (near && shut) { snprintf(res, sizeof res, "Abkuerzung: der Schalter liegt neben seiner Tuer"); cut++; }
+            else { fault = true; round_++; if (cells) snprintf(res, sizeof res, "UNNUETZ: dahinter %d Felder ohne Behaelter, der Ausgang geht auch so", cells); else snprintf(res, sizeof res, "UMGANGEN: alles dahinter ist auch ohne ihn zu erreichen"); }
+        }
+        else { snprintf(res, sizeof res, "SCHWIMMEND UMGANGEN%s", dry == SHUT ? ": ohne Schwimmen noetig" : ", ohne Schwimmen unklar"); fault = true; round_++; }
+        bad += fault; if (fault || s_verbose || all == UNSURE) printf("  %s: %s: %s\n", lab, t, res);
+    }
+    memcpy(s_mapbuf, s_mapsav, GEN_SIZE); g_genmap = s_mapbuf;
+    if (n && !need && !open_) { printf("  %s: KEIN SCHLOSS NOETIG auf dem Weg zum Ausgang\n", lab); bad++; } else if (!n) { printf("  %s: KEIN SCHLOSS auf der ganzen Karte\n", lab); bad++; }
+    printf("%s: %d Schloesser, %d noetig, %d Schatz, %d Abkuerzung, %d umgangen, %d unklar%s\n", lab, n, need, side, cut, round_, open_, bad ? "  FEHLER" : "");
+    const int v[6] = { n, need, side, cut, round_, open_ }; for (int k = 0; k < 6; k++) s_sum[k] += v[k];
+    return bad;
+}
+/* Does the test notice a spoilt map? One lock that is needed is opened by hand, or a way is knocked round it: each time there has to be one more fault. */
+static int sealprobe(const char *code)
+{
+    char lab[24]; int missed = 0; static uint8_t good[GEN_SIZE]; if (!loadmap(code, lab)) return 1;
+    memcpy(good, s_mapsav, GEN_SIZE); const int b0 = seals(lab);
+    if (b0) { printf("%s: hat selbst schon %d Fehler, taugt nicht zur Gegenprobe\n", lab, b0); return 1; }
+    for (int k = 0; k < 64; k++) {
+        world_load(&w, GEN_MAP); char what[80] = ""; memcpy(s_mapsav, good, GEN_SIZE);
+        if (k < 32 && w.door[k].on && w.door[k].locked && w.door[k].key != 255) { s_mapsav[542 + 9616 + k * 12 + 3] = 0; snprintf(what, sizeof what, "Tuer %d,%d,%d aufgeschlossen", X(w.door[k].cell), Y(w.door[k].cell), Z(w.door[k].cell)); }
+        else if (k < 32 && w.door[k].on && w.door[k].remote) { uint8_t *d = s_mapsav + 542 + 9616 + k * 12; d[8] = 0x12; d[11] = 0; snprintf(what, sizeof what, "Tuer %d,%d,%d geht von Hand auf", X(w.door[k].cell), Y(w.door[k].cell), Z(w.door[k].cell)); }
+        else if (k >= 32) {
+            const Lock l = { 1, k - 32, 0 }; int tg[8]; const int nt = targets(&l, tg); bool wall = nt == 1 && blk(w.L.c[tg[0]]) == 0;
+            for (int o = 0; o < 2 && wall; o++) { const uint8_t *b = w.L.buttons[k - 32]; wall = b[1 + o] < 7; }
+            if (wall) { uint8_t *c = s_mapsav + 28478 + tg[0] * 4; uint32_t v = w.L.c[tg[0]]; v &= ~(M_BLOCK | C_OPAQUE); v |= C_FLOOR; c[0] = v >> 24; c[1] = v >> 16; c[2] = v >> 8; c[3] = v; snprintf(what, sizeof what, "Wand %d,%d,%d fehlt schon", X(tg[0]), Y(tg[0]), Z(tg[0])); }
+        }
+        if (!*what) continue;
+        memcpy(s_mapbuf, s_mapsav, GEN_SIZE); g_genmap = s_mapbuf; const int b = seals(lab); missed += b < 1; printf("Gegenprobe %s: %s: %s\n", lab, what, b < 1 ? "NICHT BEMERKT" : "bemerkt");
+    }
+    memcpy(s_mapsav, good, GEN_SIZE); return missed;
+}
+static int sealmode(int ac, char **av)
+{
+    if (ac > 4 && !strcmp(av[3], "kaputt")) { int m = 0; for (int i = 4; i < ac; i++) m += sealprobe(av[i]); printf("Gegenproben des Siegeltests, die nicht angeschlagen haben: %d\n", m); return m; }
+    int bad = 0, maps = 0, faulty = 0; char lab[24];
+    if (ac > 3 && !strcmp(av[3], "zufall")) {
+        int n = ac > 4 ? atoi(av[4]) : 10, a = ac > 5 ? atoi(av[5]) : 0;
+        for (int i = a; i < a + n; i++) { GenSet g; char code[GEN_CODE]; gen_sample(i, &g); gen_encode(&g, code); if (!loadmap(code, lab)) { bad++; continue; } int b = seals(lab); bad += b; faulty += b > 0; maps++; fflush(stdout); }
+    } else for (int i = 3; i < ac; i++) if (strcmp(av[i], "v")) { if (!loadmap(av[i], lab)) { bad++; continue; } int b = seals(lab); bad += b; faulty += b > 0; maps++; fflush(stdout); }
+    printf("Siegel: %d Karten, %d mit Fehlern; %d Schloesser: %d noetig, %d Schatz, %d Abkuerzung, %d umgangen, %d unklar\n", maps, faulty, s_sum[0], s_sum[1], s_sum[2], s_sum[3], s_sum[4], s_sum[5]);
+    return bad;
+}
 int main(int ac, char **av)
 {
     const int *l; int n, bad = 0;
     if (ac < 2 || !data_init(av[1])) { puts(g_err); return 1; }
     s_hn = 1 << 21; s_hash = calloc(s_hn, sizeof *s_hash);
     n = data_maps(&l); s_verbose = (ac > 3) + !!getenv("VIEL");
+    if (ac > 3 && !strcmp(av[2], "siegel")) { s_verbose = getenv("VIEL") || !strcmp(av[ac - 1], "v"); return sealmode(ac, av); }
+    if (ac > 3 && !strcmp(av[2], "datei")) { char lab[24]; s_verbose = !!getenv("VIEL"); for (int i = 3; i < ac; i++) { int r = loadmap(av[i], lab) ? solvefile(lab) : -1; if (r >= 0 && s_swim) bad++; if (r >= 0) { bool ok = replay(r); printf("%s: nachgespielt %s, %d:%02d Minuten\n", lab, ok ? "bis zum Ausgang" : "NICHT bis zum Ende", (int)s_clock / 60, (int)s_clock % 60); bad += !ok; if (s_verbose) way(r); } bad += r < 0; fflush(stdout); } return bad; }
     if (ac > 3 && !strcmp(av[2], "plan")) { s_verbose = ac > 4; return playplan(av[3]); }
-    for (int i = 0; i < n; i++) {
-        int m = l[i]; if (ac > 2 && atoi(av[2]) && atoi(av[2]) != m) continue;
+    /* maps of the builder: loeser <data> code <code> [v], loeser <data> zufall <n> [from] (the maps of gentest viele) */
+    static GenSet gs[20000]; int ng = 0, swum = 0; const bool gen = ac > 3 && (!strcmp(av[2], "code") || !strcmp(av[2], "zufall"));
+    if (gen && !strcmp(av[2], "code")) { if (!gen_decode(av[3], &gs[0])) { printf("%s: kein gueltiger Code\n", av[3]); return 1; } ng = 1; s_verbose = ac > 4 || getenv("VIEL"); }
+    if (gen && !strcmp(av[2], "zufall")) { int a = ac > 4 ? atoi(av[4]) : 0; ng = atoi(av[3]); if (ng > 20000) ng = 20000; for (int i = 0; i < ng; i++) gen_sample(a + i, &gs[i]); s_verbose = !!getenv("VIEL"); }
+    for (int i = 0; i < (gen ? ng : n); i++) {
+        int m = gen ? GEN_MAP : l[i]; char lab[24];
+        if (gen) { gen_encode(&gs[i], lab); if (!gen_build(&gs[i])) { printf("%s: nicht gebaut: %s\n", lab, g_err); bad++; continue; } }
+        else { snprintf(lab, sizeof lab, "Karte %02d", m); if (ac > 2 && atoi(av[2]) && atoi(av[2]) != m) continue; }
         s_goalrings = m == 21 ? 4 : 0; s_needring = m == 4 || m == 11 || m == 17 || m == 18;
-        int r = -1; if (getenv("ZIEL")) { int x, y, z; if (sscanf(getenv("ZIEL"), "%d,%d,%d", &x, &y, &z) == 3) s_ziel = idx3(x, y, z); }
-        for (int ph = getenv("PH") ? atoi(getenv("PH")) : 0; ph < (getenv("BIS") ? atoi(getenv("BIS")) : 8) && r < 0; ph++) { static const uint8_t PH[8][4] = { {0,0,0,0}, {1,0,0,0}, {0,1,0,0}, {1,1,0,0}, {0,0,1,0}, {0,1,1,0}, {0,1,0,1}, {0,1,1,1} }; s_team = PH[ph][0]; s_blocks = PH[ph][1]; s_duo = PH[ph][2]; s_swim = PH[ph][3]; for (s_strat = getenv("ST") ? atoi(getenv("ST")) : 0; s_strat < 4 && r < 0; s_strat++) { r = solve(m, getenv("LIM") ? atoi(getenv("LIM")) : 3000); if (r == -1 || getenv("ST")) break; } if (r < 0 && s_verbose) printf("  Karte %d ohne Loesung (Kisten %d, Team %d, zwei Figuren %d, schwimmen %d): %d Zustaende, %s\n", m, s_blocks, s_team, s_duo, s_swim, nn, r == -1 ? "alles probiert" : "Grenze erreicht"); if (r < 0 && s_verbose) { int mf = 0, mg = 0, mc = 0; for (int i = 0; i < nn; i++) { if (nd[i].fell > mf) mf = nd[i].fell; if (nd[i].got > mg) mg = nd[i].got; if (nd[i].cov > mc) mc = nd[i].cov; } if (getenv("BEST")) { int b = 0; for (int i = 0; i < nn; i++) if (atoi(getenv("BEST")) ? nd[i].got * 1000 + nd[i].cov > nd[b].got * 1000 + nd[b].cov : nd[i].fell * 100 - nd[i].depth > nd[b].fell * 100 - nd[b].depth) b = i; way(b); unpack(&nd[b]); for (int k = 0; k < 32; k++) if (w.L.blocks[k].cell) printf("      Kiste %d,%d,%d\n", X(w.L.blocks[k].cell), Y(w.L.blocks[k].cell), Z(w.L.blocks[k].cell)); } printf("    am weitesten: Kisten gefallen %d, Schluessel und Tueren %d, Felder %d\n", mf, mg, mc); } }
+        s_easy = gen && !getenv("ALLES"); if (gen) proofs();
+        int r = -1, kd = SHUT; if (getenv("ZIEL")) { int x, y, z; if (sscanf(getenv("ZIEL"), "%d,%d,%d", &x, &y, &z) == 3) s_ziel = idx3(x, y, z); }
+        for (int ph = getenv("PH") ? atoi(getenv("PH")) : 0; ph < (getenv("BIS") ? atoi(getenv("BIS")) : 8) && r < 0; ph++) { static const uint8_t PH[8][4] = { {0,0,0,0}, {1,0,0,0}, {0,1,0,0}, {1,1,0,0}, {0,0,1,0}, {0,1,1,0}, {0,1,0,1}, {0,1,1,1} }; if (gen) { if (!skipped(PH[ph])) kd = attempt(PH[ph][0], PH[ph][1], PH[ph][2], PH[ph][3], &r); continue; } s_team = PH[ph][0]; s_blocks = PH[ph][1]; s_duo = PH[ph][2]; s_swim = PH[ph][3]; for (s_strat = getenv("ST") ? atoi(getenv("ST")) : 0; s_strat < 4 && r < 0; s_strat++) { r = solve(m, getenv("LIM") ? atoi(getenv("LIM")) : 3000); if (r == -1 || getenv("ST")) break; } if (r < 0 && s_verbose) printf("  Karte %d ohne Loesung (Kisten %d, Team %d, zwei Figuren %d, schwimmen %d): %d Zustaende, %s\n", m, s_blocks, s_team, s_duo, s_swim, nn, r == -1 ? "alles probiert" : "Grenze erreicht"); if (r < 0 && s_verbose) { int mf = 0, mg = 0, mc = 0; for (int i = 0; i < nn; i++) { if (nd[i].fell > mf) mf = nd[i].fell; if (nd[i].got > mg) mg = nd[i].got; if (nd[i].cov > mc) mc = nd[i].cov; } if (getenv("BEST")) { int b = 0; for (int i = 0; i < nn; i++) if (atoi(getenv("BEST")) ? nd[i].got * 1000 + nd[i].cov > nd[b].got * 1000 + nd[b].cov : nd[i].fell * 100 - nd[i].depth > nd[b].fell * 100 - nd[b].depth) b = i; way(b); unpack(&nd[b]); for (int k = 0; k < 32; k++) if (w.L.blocks[k].cell) printf("      Kiste %d,%d,%d\n", X(w.L.blocks[k].cell), Y(w.L.blocks[k].cell), Z(w.L.blocks[k].cell)); } printf("    am weitesten: Kisten gefallen %d, Schluessel und Tueren %d, Felder %d\n", mf, mg, mc); } }
         int got = 0; for (int k = 0; k < CELLS; k++) got += seen[k];
-        printf("Karte %02d: %s, %d Zustaende, %d Felder gesehen", m, r >= 0 ? "geloest" : r == -1 ? "KEINE LOESUNG" : "abgebrochen", nn, got);
+        printf("%s: %s, %d Zustaende, %d Felder gesehen", lab, r >= 0 ? "geloest" : (gen ? kd == SHUT : r == -1) ? "KEINE LOESUNG" : "abgebrochen", nn, got);
         if (r >= 0) printf(", %d Schritte%s%s%s%s", nd[r].depth, s_duo ? " mit zwei Figuren" : "", s_swim ? " NUR SCHWIMMEND" : "", s_blocks ? " mit Kisten" : "", s_team ? " mit Mitstreitern auf Schaltern" : "");
         printf("\n"); bad += r < 0;
         if (getenv("PROBE")) { int x, y, z; sscanf(getenv("PROBE"), "%d,%d,%d", &x, &y, &z); probe(x, y, z); }
-        if (r >= 0) { bool ok = replay(r); printf("Karte %02d: nachgespielt %s, %d:%02d Minuten\n", m, ok ? "bis zum Ausgang" : "NICHT bis zum Ende", (int)s_clock / 60, (int)s_clock % 60); bad += !ok; }
+        if (gen && r >= 0 && s_swim) { bad++; swum++; }
+        if (r >= 0) { bool ok = replay(r); printf("%s: nachgespielt %s, %d:%02d Minuten\n", lab, ok ? "bis zum Ausgang" : "NICHT bis zum Ende", (int)s_clock / 60, (int)s_clock % 60); bad += !ok; }
         if (s_verbose && r >= 0) way(r); else if (s_verbose) { report(); for (int k = 4; k < ac; k++) planof(atoi(av[k])); }
         fflush(stdout);
     }
-    printf("ungeloest: %d\n", bad);
+    printf("ungeloest: %d%s\n", bad, swum ? " (darunter nur schwimmend geloest)" : "");
     return bad;
 }

@@ -43,12 +43,15 @@ static bool copy(const char *a, const char *b)
 }
 /* The folder of the game: game files, saved games and settings lie beside the program, as under Windows. A Mac app must not write into itself, and somebody may have put the Linux program
  * into a folder of the system: then they are in the place for such things in the home folder */
+#ifndef HG_FOLDER
+#define HG_FOLDER "SuperHiredGuns"            /* a test build gets one of its own */
+#endif
 char *hg_GetBasePath(void)
 {
     const char *b = SDL_GetBasePath(), *home = getenv("HOME"); static char p[1200]; char a[1300], c[1300];
 #ifdef __APPLE__
     if (!b || !strstr(b, ".app/Contents/")) return b ? SDL_strdup(b) : NULL;
-    snprintf(p, sizeof p, "%s/Library/Application Support/SuperHiredGuns/", home ? home : ""); mkdir(p, 0755);
+    snprintf(p, sizeof p, "%s/Library/Application Support/" HG_FOLDER "/", home ? home : ""); mkdir(p, 0755);
 #else
     if (!b || !home || (!getenv("APPIMAGE") && access(b, W_OK) == 0)) return b ? SDL_strdup(b) : NULL;          /* the folder of an AppImage is gone when the program ends, even where it could be written to */
     snprintf(p, sizeof p, "%s/.local", home); mkdir(p, 0755); snprintf(p, sizeof p, "%s/.local/share", home); mkdir(p, 0755); snprintf(p, sizeof p, "%s/.local/share/SuperHiredGuns/", home); mkdir(p, 0755);

@@ -119,11 +119,12 @@ void sync_keys(int i, const Keys *k)
     if (!(o->my >= -1 && o->my <= 1)) o->my = 0;
     if (!(fabsf(o->yaw) < 100)) o->yaw = 0;
     if (!(fabsf(o->pitch) < 2)) o->pitch = 0;
+    if (o->me < -1 || o->me > 3) o->me = -1;
 }
-void sync_input(int i, const Char *c, Input *in, bool *lamp)
+void sync_input(int i, int fig, const Char *c, Input *in, bool *lamp)
 {
-    Keys *k = &s_g[i].keys; const uint16_t b = k->keys;
-    *in = (Input){ .mx = k->mx, .my = k->my, .lookx = remainderf(k->yaw - c->yaw, 6.2831853f), .looky = k->pitch - c->pitch, .fire = b & K_FIRE, .use = b & K_USE, .jump = b & K_JUMP, .run = b & K_RUN, .reload = b & K_RELOAD, .force = b & K_FORCE,
+    Keys *k = &s_g[i].keys; const uint16_t b = k->keys; const bool look = k->me == fig;     /* a view meant for another figure, or sent before the guest knew his own, turns nobody */
+    *in = (Input){ .mx = k->mx, .my = k->my, .lookx = look ? remainderf(k->yaw - c->yaw, 6.2831853f) : 0, .looky = look ? k->pitch - c->pitch : 0, .fire = b & K_FIRE, .use = b & K_USE, .jump = b & K_JUMP, .run = b & K_RUN, .reload = b & K_RELOAD, .force = b & K_FORCE,
         .drop = b & K_DROP, .info = b & K_INFO, .load = b & K_LOAD, .gun = k->gun, .win = k->win, .bagy = k->bagy, .bagx = k->bagx };
     *lamp = b & K_LAMP;
     k->gun = k->win = k->bagy = k->bagx = 0; k->keys = s_g[i].held & (K_FIRE | K_JUMP | K_RUN);      /* what is held stays */
@@ -210,11 +211,11 @@ void sync_show(World *w, float dt)
 }
 Keys sync_press(World *w, const Input *in)
 {
-    Keys k = { 0 };
+    Keys k = { .me = -1 };
     if (s_me < 0) return k;
     Char *c = &w->ch[s_me];
     if (!c->dead) { s_yaw = remainderf(s_yaw + in->lookx, 6.2831853f); s_pitch = fmaxf(-1.35f, fminf(1.35f, s_pitch + in->looky)); c->yaw = s_yaw; c->pitch = s_pitch; }
-    k.mx = in->mx; k.my = in->my; k.yaw = s_yaw; k.pitch = s_pitch; k.gun = (int8_t)in->gun; k.win = (int8_t)in->win; k.bagy = (int8_t)in->bagy; k.bagx = (int8_t)in->bagx;
+    k.mx = in->mx; k.my = in->my; k.yaw = s_yaw; k.pitch = s_pitch; k.me = (int8_t)s_me; k.gun = (int8_t)in->gun; k.win = (int8_t)in->win; k.bagy = (int8_t)in->bagy; k.bagx = (int8_t)in->bagx;
     k.keys = (uint16_t)((in->fire ? K_FIRE : 0) | (in->jump ? K_JUMP : 0) | (in->run ? K_RUN : 0) | (in->use ? K_USE : 0) | (in->reload ? K_RELOAD : 0) | (in->force ? K_FORCE : 0) | (in->drop ? K_DROP : 0) | (in->info ? K_INFO : 0) | (in->load ? K_LOAD : 0));
     if (c->lamp != s_lamp) { s_lamp = c->lamp; k.keys |= K_LAMP; }
     const float m = hypotf(k.mx, k.my); if (m > 1) { k.mx /= m; k.my /= m; }

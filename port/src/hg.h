@@ -70,7 +70,10 @@ extern char g_err[256];
 extern bool g_es;                               /* OpenGL ES 3.0 (Android) instead of OpenGL 3.3 */
 bool data_init(const char *dir);                /* folder with the installed Amiga game */
 int  data_maps(const int **list);
-bool level_load(Level *L, int num);
+void data_extra(int num);                       /* tests: one more map in the list, e.g. GEN_MAP */
+bool level_load(Level *L, int num);             /* 99 = GEN_MAP: the map gen.c has built */
+extern const uint8_t *g_genmap;                 /* set by gen.c, NULL = none */
+static inline bool hatches(const Level *L) { return L->style != 4 || L->num == 99; }      /* no eggs hatch in the spaceport of the original; built maps may have some */
 extern const uint8_t PAL[32][3];
 bool png_write(const char *path, int w, int h, const uint8_t *rgba, bool flip);
 

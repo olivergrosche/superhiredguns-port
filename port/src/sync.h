@@ -3,10 +3,11 @@
 #define HG_SYNC_H
 #include "hg.h"
 #include "net.h"
+#include "gen.h"
 /* one step of a guest's player. The view is the guest's own business (he must not feel the way there and back), so its direction is sent as it is, not as a turn */
 enum { K_FIRE = 1, K_JUMP = 2, K_RUN = 4, K_USE = 8, K_RELOAD = 16, K_FORCE = 32, K_DROP = 64, K_INFO = 128, K_LOAD = 256, K_LAMP = 512 };
-typedef struct { float mx, my, yaw, pitch; uint16_t keys; int8_t gun, win, bagy, bagx; } Keys;
-typedef struct { int map, team[4], goal, kind, limit; } Start;
+typedef struct { float mx, my, yaw, pitch; uint16_t keys; int8_t gun, win, bagy, bagx, me; } Keys;      /* me: the figure whose view yaw and pitch are, -1 = none yet */
+typedef struct { int map, team[4], goal, kind, limit; char code[GEN_CODE]; uint32_t sum; } Start;          /* code, sum: a built map (GEN_MAP), the guest builds it himself and compares */
 typedef struct { int8_t to, what; int cell, foe; } Order;
 enum { ST_PLAY, ST_PAUSE, ST_ELSE };            /* what the host is doing */
 uint32_t sync_layout(void);
@@ -17,7 +18,7 @@ void sync_collect(World *w);                    /* after each step: new particle
 bool sync_send(const World *w, int guest, const uint8_t who[4], int you, const int leads[4]);
 void sync_sound(int bank, int num, int ch, int vol, int per, int spread);       /* hangs in snd_sfx() while the mission runs */
 void sync_keys(int guest, const Keys *k);       /* arrived: kept until the next step */
-void sync_input(int guest, const Char *c, Input *in, bool *lamp);
+void sync_input(int guest, int fig, const Char *c, Input *in, bool *lamp);
 /* guest */
 void sync_reset(void);
 bool sync_take(const uint8_t *d, size_t n);     /* a frame has arrived */
