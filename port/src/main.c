@@ -853,7 +853,9 @@ static bool geartest(Auto *a)
         }
     }
     if (psi == 111) { psi = 112; t0 = t; W.monmode = MON_ORIG; c->fitness = 65535; c->hand = (Slot){ 0 }; c->feathert = 0; x0 = c->z; c->z += 2.2f; c->ground = false; c->fallz = c->z; }
-    if (psi == 112 && t == t0 + 90) { check(a, "Sturz aus zwei Ebenen schmerzt", c->fitness < 62000 && c->fitness > 20000); return false; }
+    if (psi == 112 && t == t0 + 90) { check(a, "Sturz aus zwei Ebenen schmerzt", c->fitness < 62000 && c->fitness > 20000); psi = 113; t0 = t; g_softfall = 1; c->fitness = 65535; c->z += 1.1f; c->ground = false; c->fallz = c->z; }
+    if (psi == 113 && t == t0 + 90) { check(a, "moderner Sturz: ein Block ist frei", c->fitness == 65535 && c->ground); psi = 114; t0 = t; c->z += 2.2f; c->ground = false; c->fallz = c->z; }
+    if (psi == 114 && t == t0 + 90) { check(a, "moderner Sturz: zwei Bloecke kosten ein Zehntel, in flachem Wasser ein Viertel davon", 65535 - c->fitness == (W.L.c[idx3((int)c->x, (int)c->y, (int)(c->z + .3f))] & C_WATER ? 1600 : 6500)); g_softfall = 0; return false; }
     return t < 5000;
 }
 /* the same for looking at, with time to read the wheel */
@@ -1959,7 +1961,7 @@ int main(int ac, char **av)
 #ifdef __ANDROID__
     if (!autot && !test) { s_mode = 2; g_touch = true; }       /* the whole screen for one figure: the buttons would cover the views of the others */
 #endif
-    if (!autot && !test) g_softfall = g_softwet = 1;            /* half of what the original takes, until the player decides (players found the full damage frustrating); the tests keep to the original */
+    if (!autot && !test) g_softfall = g_softwet = 1;            /* modern falls, and water takes half of what it does in the original, until the player decides (players found the full damage frustrating); the tests keep to the original */
     FILE *cf = autot ? NULL : fopen(cfg, "r");      /* settings next to the program */
     if (cf) { int m, px_, fx, la, vf, vm, a12, so, mo = 0, ff = 0, al = 0, kr = 1, kf = 0; if (fscanf(cf, "modus %d pixel %d effekte %d deutsch %d lautstaerke %d musik %d a1200 %d weich %d monster %d eigen %d nachladen %d kreuz %d farbe %d", &m, &px_, &fx, &la, &vf, &vm, &a12, &so, &mo, &ff, &al, &kr, &kf) >= 8) { s_mode = m & 3; pixel = px_ < 1 || px_ > 5 ? 1 : px_; W.fx = fx & 1; g_lang = la & 1; s_volfx = vf % 101; s_volmu = vm % 101; s_a1200 = a12; s_softpan = so; W.monmode = mo < 0 || mo > 2 ? 0 : mo; g_friendly = ff == 1; g_autoload = al == 1; s_cross = kr < 0 || kr > 2 ? 1 : kr; s_crosscol = kf < 0 || kf > 2 ? 0 : kf; int set_ = pixel > 1; if (fscanf(cf, " pixelwahl %d", &set_) != 1) set_ = pixel > 1; s_pixset = set_ != 0; int sf = g_softfall, sw = g_softwet; if (fscanf(cf, " sturz %d wasser %d", &sf, &sw) == 2) { g_softfall = sf < 0 || sf > 2 ? 0 : sf; g_softwet = sw < 0 || sw > 2 ? 0 : sw; } touch_load(cf); } fclose(cf); }
 #ifdef __APPLE__                                        /* screens with very fine dots: half as many for the view are still sharp, and four times faster */

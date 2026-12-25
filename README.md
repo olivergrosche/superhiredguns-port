@@ -169,7 +169,7 @@ Everything else is in the game: `F1`, or START and *Controls*. The touch buttons
 ## What differs from the original
 
 Free movement and free aiming; companions think for themselves and go for air in time; surfacing and climbing out of deep water; the Map Builder; poison ends after a while; bullet holes and soot; grenades come round in the weapon change. Your shots do not hurt your own team, unless you switch
-*Friendly fire* on. Out of the box, falls hurt and water wears out equipment only half as much as in the original (options *Damage from falls* and *Water damage to equipment*: *As in the original*, *Half as much*, *None*). The sound of water stops for a character who died in it. Monsters can be made easier in the options.
+*Friendly fire* on. Out of the box, falls are milder than in the original: one block down is free, two cost 10 % of full health, three 25 %, four 50 %, and from five on they are deadly, the same for every character (option *Damage from falls*: *As in the original*, *Modern, from two blocks up*, *None*). Water wears out equipment half as much as in the original (option *Water damage to equipment*: *As in the original*, *Half as much*, *None*). The sound of water stops for a character who died in it. Monsters can be made easier in the options.
 
 <details>
 <summary><b>Building it yourself</b></summary>

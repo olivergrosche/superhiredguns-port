@@ -265,7 +265,7 @@ bool items_rearm(Char *c);                                  /* takes a loaded gu
 int  item_reserve(const Char *c);                           /* rounds in the bag that fit the gun in hand */
 bool item_isgun(int id);
 extern float g_mark[4];                               /* how long the white star around the life bar still shows a hit, in turns of .08 s ($90 of the original) */
-extern int g_softfall, g_softwet;                       /* what a fall costs and what water does to the things one carries: 0 as in the original, 1 half, 2 nothing; switches in the options */
+extern int g_softfall, g_softwet;                       /* what a fall costs: 0 as in the original, 1 modern (free from one block), 2 nothing; what water does to the things one carries: 0 as in the original, 1 half, 2 nothing; switches in the options */
 extern bool g_autoload;                               /* pulling the trigger of an empty gun loads it; off = it only clicks, as in the original */
 extern bool g_friendly;                               /* shots of the players hurt their own people, as in the original; a switch in the options */
 bool item_eatable(int id);                               /* food, repair kits, antidote */

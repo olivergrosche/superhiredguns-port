@@ -2,7 +2,7 @@
 # Mac build, to be run on a Mac with the Command Line Tools (xcode-select --install): mac/build.sh  -> build-mac/SuperHiredGuns.app, build-mac/hgtest-dev (tests)
 # SDL3=<folder with the source of SDL 3.4> (default ~/dev/sdl3); it is compiled once and linked in. ARCHS="arm64" builds faster for tests; default is for Apple and Intel.
 set -euo pipefail
-cd "$(dirname "$0")/.."; S="${SDL3:-$HOME/dev/sdl3}"; O=build-mac; ARCHS="${ARCHS:-arm64 x86_64}"; V="${VERSION:-0.16.0}"
+cd "$(dirname "$0")/.."; S="${SDL3:-$HOME/dev/sdl3}"; O=build-mac; ARCHS="${ARCHS:-arm64 x86_64}"; V="${VERSION:-0.16.1}"
 A=(); for a in $ARCHS; do A+=(-arch "$a"); done
 MIN=(-mmacosx-version-min=11.0); LIB="$O/sdl-${ARCHS// /-}/libSDL3.a"; export ZERO_AR_DATE=1
 if [ ! -f "$LIB" ]; then

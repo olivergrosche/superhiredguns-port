@@ -51,11 +51,13 @@ void gear_soak(World *w, Char *c)                               /* $1467a, once 
 }
 void gear_fall(World *w, int who, int levels, uint32_t cell)    /* $1cd0a: doubles with every floor; water softens the landing */
 {
+    static const uint16_t LOSS[8] = { 0, 0, 65, 163, 327, 656, 1312, 2624 };      /* the modern way, by blocks, 655 = full health: one is free, then 10, 25, 50 per cent, from five on deadly; the same for everybody, whatever he carries */
     Char *c = &w->ch[who];
     uint32_t d = (uint32_t)(uint16_t)(c->weight / (c->agility ? c->agility : 1) + c->physique) << 5;
     for (int i = 0; i < levels; i++) { d <<= 1; if (d > 0x1000000) d = 0x1000000; }
+    if (g_softfall == 1) d = (uint32_t)LOSS[levels < 7 ? levels : 7] * (c->physique ? c->physique : 1);           /* player_hurt() divides by it again */
     if ((cell & C_WATER) && !border(cell)) { if (WATERT(cell) >= 1) return; d >>= 2; }
-    if (g_softfall < 2) player_hurt(w, who, (int)(d >> (g_softfall == 1)));
+    if (g_softfall < 2 && d) player_hurt(w, who, (int)d);
     snd_sfx(SB_CHIP, 2, V_LAND + (who & 1), levels > 1 ? 60 : 42, levels > 1 ? 440 : 310, SP_NONE);      /* not in the original: there one hears only the cry; on a voice of its own, so that no footstep cuts it off */
 }
 

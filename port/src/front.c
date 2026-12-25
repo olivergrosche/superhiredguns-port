@@ -1126,7 +1126,7 @@ static void options(void)
 {
     static const char *const N[OPT_COUNT + 1] = { "Ansicht", "Pixelgröße", "Fadenkreuz", "Fadenkreuzfarbe", "Effekte", "Sprache", "Lautstärke Effekte", "Lautstärke Musik", "Klangbild", "Stereo", "Monster", "Eigenbeschuss", "Automatisch nachladen", "Schaden bei Stürzen", "Wasserschaden an der Ausrüstung", "Tasten für die Finger", "Zurück" },
         *const V[OPT_COUNT][4] = { { "Vier gleich große", "Eine groß, drei klein", "Vollbild, drei klein", "Vollbild, nur eine" }, { 0 }, { "Punkt", "Kleines Kreuz", "Größeres Kreuz" }, { "Weiß", "Grün", "Rot" }, { "aus", "an" }, { "English", "Deutsch" }, { 0 }, { 0 }, { "Amiga 500, warm", "Amiga 1200, hell" },
-            { "Wie am Amiga", "Weich, für Kopfhörer" }, { "Wie im Original", "Leicht, ein Viertel Schaden", "Friedlich" }, { "aus", "an, wie im Original" }, { "aus, wie im Original", "an" }, { "Wie im Original", "Halb so viel", "Keiner" }, { "Wie im Original", "Halb so viel", "Keiner" }, { "anordnen ..." } };
+            { "Wie am Amiga", "Weich, für Kopfhörer" }, { "Wie im Original", "Leicht, ein Viertel Schaden", "Friedlich" }, { "aus", "an, wie im Original" }, { "aus, wie im Original", "an" }, { "Wie im Original", "Modern, erst ab zwei Blöcken", "Keiner" }, { "Wie im Original", "Halb so viel", "Keiner" }, { "anordnen ..." } };
     const int rows = opts() + 1, pitch = lim((s_h - FOOT - 46) / rows, 18, 30), x = s_w / 2 - 290, y0 = lim((s_h - FOOT - 46 - rows * pitch) / 2, 0, 999);       /* as airy as the window allows */
     char t[80];
     mid(&s_mid, "Optionen", s_w / 2, y0, CHROME, 256);
