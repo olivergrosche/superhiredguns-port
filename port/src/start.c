@@ -250,28 +250,28 @@ static int number(uint8_t bits, char *o, size_t size)                      /* "1
 }
 static Page page(void)
 {
-    Page g = { 0 }; char l[40]; const char *h = ""; g.button = tr("Dateien auswählen"); g.hint = tr("Oder einfach hier hineinziehen."); g.text = "";
+    Page g = { 0 }; char l[40]; const char *h = ""; g.button = tr("Dateien auswählen"); g.hint = tr("Oder zieh sie einfach in dieses Fenster."); g.text = "";
     switch (s_state) {
-    case S_ASK: g.text = tr("Zum Spielen brauchst du dein eigenes Hired Guns für den Amiga: die fünf Disketten (.adf, auch als ZIP) oder den installierten Ordner."); break;
+    case S_ASK: g.text = tr("Zum Spielen brauchst du das Originalspiel für den Amiga: entweder die fünf Disketten als ADF-Dateien (auch gezippt) oder den Ordner, in dem es installiert ist."); break;
     case S_BUSY: g.busy = true; h = tr("Einen Moment …"); g.text = tr("Die Dateien werden geprüft und kopiert."); break;
-    case S_DONE: h = tr("Alles da!"); g.text = tr("Die Dateien sind kopiert. Deine Originale liegen unverändert, wo sie waren."); g.button = tr("Spielen"); g.hint = NULL; break;
-    case S_MISSING: snprintf(g.head, sizeof g.head, number(~import_why.good & 31, l, sizeof l) == 1 ? tr("Diskette %s fehlt noch.") : tr("Disketten %s fehlen noch."), l); g.text = tr("Was du schon gewählt hast, ist in Ordnung. Such jetzt nur noch heraus, was fehlt."); break;
-    case S_BAD: snprintf(g.head, sizeof g.head, number(import_why.bad, l, sizeof l) == 1 ? tr("Diskette %s ist beschädigt.") : tr("Disketten %s sind beschädigt."), l); g.text = tr("Die Datei lässt sich nicht ganz lesen. Versuch es mit einer anderen Kopie."); break;
-    case S_ALIEN: h = tr("Das ist nicht Hired Guns."); g.text = tr("Diese Disketten kenne ich nicht. Gebraucht werden die fünf unveränderten Disketten des Spiels von 1993."); break;
-    case S_PACKED: h = tr("Dieses Format geht leider nicht."); g.text = tr("Es gehen ADF-Dateien, ZIP und der installierte Ordner. Andere Archive bitte zuerst entpacken."); break;
-    case S_NOROOM: h = tr("Das Kopieren hat nicht geklappt."); g.text = tr("Ist die Festplatte voll? Oder der Ordner des Spiels gesperrt? Dann verschieb ihn zum Beispiel auf den Desktop."); break;
-    case S_NOTHING: h = tr("Darin war kein ganzes Hired Guns."); g.text = tr("Gebraucht werden die fünf Disketten (.adf, auch als ZIP) oder der installierte Ordner mit allem, was darin ist."); break;
-    case S_NODIALOG: h = tr("Die Auswahl geht hier nicht auf."); g.text = tr("Zieh die Dateien in dieses Fenster. Oder leg sie neben das Programm und starte es neu."); break;
-    case S_ALLOW: g.text = tr("Zum Spielen brauchst du dein eigenes Hired Guns für den Amiga: die fünf Disketten (.adf, auch als ZIP) oder den installierten Ordner. Leg sie in den Ordner Download."); g.button = tr("Zugriff erlauben"); g.hint = tr("Danach zurück zu dieser App."); break;
-    case S_LOOK: g.text = tr("Zum Spielen brauchst du dein eigenes Hired Guns für den Amiga: die fünf Disketten (.adf, auch als ZIP) oder den installierten Ordner. Leg sie in den Ordner Download."); g.button = tr("Suchen"); g.hint = NULL; break;
-    case S_NONE: h = tr("Nichts gefunden."); g.text = tr("Leg die fünf Disketten (.adf, auch als ZIP) oder den installierten Ordner in den Ordner Download und such dann noch einmal."); g.button = tr("Suchen"); g.hint = NULL; break;
-    case S_BROKEN: h = tr("Damit startet das Spiel nicht."); g.text = tr("Mindestens eine Datei ist beschädigt oder aus einer anderen Fassung. Versuch es mit einer anderen Kopie."); break;
-    case S_TORN: h = tr("Die ZIP-Datei ist beschädigt."); g.text = tr("Sie lässt sich nicht ganz auspacken. Versuch es mit einer anderen Kopie."); break;
+    case S_DONE: h = tr("Alles da!"); g.text = tr("Das Spiel hat alles kopiert, was es braucht. An deinen Dateien wurde nichts geändert."); g.button = tr("Spielen"); g.hint = NULL; break;
+    case S_MISSING: snprintf(g.head, sizeof g.head, number(~import_why.good & 31, l, sizeof l) == 1 ? tr("Diskette %s fehlt noch.") : tr("Disketten %s fehlen noch."), l); g.text = tr("Die anderen sind in Ordnung. Wähle einfach noch aus, was fehlt."); break;
+    case S_BAD: snprintf(g.head, sizeof g.head, number(import_why.bad, l, sizeof l) == 1 ? tr("Diskette %s ist beschädigt.") : tr("Disketten %s sind beschädigt."), l); g.text = tr("Ein Teil der Daten ist nicht lesbar. Versuch es mit einer anderen Kopie."); break;
+    case S_ALIEN: h = tr("Das ist nicht Hired Guns."); g.text = tr("Du brauchst die fünf Disketten des Originalspiels von 1993, vollständig und unverändert."); break;
+    case S_PACKED: h = tr("Dieses Format geht leider nicht."); g.text = tr("Möglich sind ADF-Dateien, ZIP-Archive und der installierte Ordner. Andere Archive musst du vorher entpacken."); break;
+    case S_NOROOM: h = tr("Das Kopieren hat nicht geklappt."); g.text = tr("Entweder ist die Festplatte voll, oder das Spiel darf hier nichts speichern. Verschieb seinen Ordner dann zum Beispiel auf den Desktop."); break;
+    case S_NOTHING: h = tr("Kein vollständiges Spiel gefunden."); g.text = tr("Du brauchst alle fünf Disketten als ADF-Dateien (auch gezippt) oder den kompletten Ordner des installierten Spiels."); break;
+    case S_NODIALOG: h = tr("Die Dateiauswahl öffnet sich nicht."); g.text = tr("Zieh die Dateien stattdessen in dieses Fenster, oder kopiere sie in den Ordner des Spiels und starte es neu."); break;
+    case S_ALLOW: g.text = tr("Kopiere das Originalspiel für den Amiga in den Ordner „Download“: entweder die fünf Disketten als ADF-Dateien (auch gezippt) oder den Ordner, in dem es installiert ist."); g.button = tr("Zugriff erlauben"); g.hint = tr("Komm danach hierher zurück."); break;
+    case S_LOOK: g.text = tr("Kopiere das Originalspiel für den Amiga in den Ordner „Download“: entweder die fünf Disketten als ADF-Dateien (auch gezippt) oder den Ordner, in dem es installiert ist."); g.button = tr("Suchen"); g.hint = NULL; break;
+    case S_NONE: h = tr("Nichts gefunden."); g.text = tr("Kopiere die fünf Disketten (ADF, auch gezippt) oder den installierten Ordner nach „Download“ und tippe dann auf „Suchen“."); g.button = tr("Suchen"); g.hint = NULL; break;
+    case S_BROKEN: h = tr("Mit diesen Dateien startet das Spiel nicht."); g.text = tr("Mindestens eine Datei ist beschädigt oder gehört zu einer anderen Version. Versuch es mit einer anderen Kopie."); break;
+    case S_TORN: h = tr("Die ZIP-Datei ist beschädigt."); g.text = tr("Sie lässt sich nicht vollständig entpacken. Versuch es mit einer anderen Kopie."); break;
     case S_SAY: h = tr(s_said[0]); g.text = tr(s_said[1]); g.button = tr("Schließen"); g.hint = NULL; g.only = true; break;
     }
     if (phone() && (s_state == S_MISSING || s_state == S_BAD || s_state == S_NOROOM || s_state == S_BROKEN)) {
         g.button = tr("Suchen"); g.hint = NULL;
-        g.text = s_state == S_MISSING ? tr("Leg sie zu den anderen in den Ordner Download und such dann noch einmal.") : s_state == S_BAD ? tr("Die Datei lässt sich nicht ganz lesen. Leg eine andere Kopie dazu und such dann noch einmal.") : s_state == S_BROKEN ? tr("Mindestens eine Datei ist beschädigt oder aus einer anderen Fassung. Leg andere in den Ordner Download und such dann noch einmal.") : tr("Ist der Speicher voll? Mach etwas Platz und such dann noch einmal.");
+        g.text = s_state == S_MISSING ? tr("Kopiere sie zu den anderen nach „Download“ und tippe dann auf „Suchen“.") : s_state == S_BAD ? tr("Ein Teil der Daten ist nicht lesbar. Kopiere eine andere Fassung davon nach „Download“ und tippe dann auf „Suchen“.") : s_state == S_BROKEN ? tr("Mindestens eine Datei ist beschädigt oder gehört zu einer anderen Version. Kopiere andere nach „Download“ und tippe dann auf „Suchen“.") : tr("Wahrscheinlich ist der Speicher voll. Mach etwas Platz und tippe dann auf „Suchen“.");
     }
     if (!*g.head) snprintf(g.head, sizeof g.head, "%s", h);
     return g;
@@ -341,7 +341,7 @@ static bool all(int w, int h)                                              /* se
     for (int y = (int)(s_top + 290 * s_u); y < (int)(s_top + 420 * s_u); y++) for (int x = (int)((60 + s_left) * s_u); x < (int)((435 + s_left) * s_u) && x < s_w; x++) { const int l = bright(s_back[(size_t)y * s_w + x]); if (l > top) top = l; }
     const float k = (bright(WHITE) + 500.f) / (top + 500.f); printf("Lesbarkeit an der hellsten Stelle hinter dem Text: %.1f\n", k); bad += k < 4.5f;          /* at least 4.5 to 1 */
     for (int l = 0; l < 2; l++) for (s_state = 0; s_state < STATES; s_state++) {
-        g_lang = l; import_why = (ImportWhy){ .good = 0x15, .bad = 0x0A }; s_said[0] = "Das Spiel kann nicht starten."; s_said[1] = lost; const Page g = page(); paint(&g, 0, 0); float low = 0; for (int i = 0; i < ENTRIES; i++) if (s_box[i].w > 0) low = fmaxf(low, s_box[i].y + s_box[i].h);
+        g_lang = l; import_why = (ImportWhy){ .good = 0x15, .bad = 0x0A }; s_said[0] = "Das Spiel lässt sich nicht starten."; s_said[1] = lost; const Page g = page(); paint(&g, 0, 0); float low = 0; for (int i = 0; i < ENTRIES; i++) if (s_box[i].w > 0) low = fmaxf(low, s_box[i].y + s_box[i].h);
         const float wide = line(1, 0, 0, 24, 0, g.head, g.head + strlen(g.head), false), button = g.button ? line(1, 0, 0, 28, 0, g.button, g.button + strlen(g.button), false) : 0, hint = g.hint ? line(0, 0, 0, 17, 0, g.hint, g.hint + strlen(g.hint), false) : 0;
         if (low > 712 || wide > 400 || button > 290 || hint > 366 || s_lines > 5) { printf("Seite %d Sprache %d passt nicht: unten %.0f, breit %.0f %.0f %.0f, %d Zeilen\n", s_state, l, low, wide, button, hint, s_lines); bad++; }
         if (e) { char p[400]; snprintf(p, sizeof p, "%s%d_%02d.png", e, l, s_state); png_write(p, s_w, s_h, (const uint8_t *)s_px, false); }
@@ -370,7 +370,7 @@ bool start_run(SDL_Window *win, const char *base, bool broken)             /* un
         if (done) drop(s_ndrop);                                          /* everything is there: what is dropped now changes nothing */
         if (done || (c != E_MAIN && c != E_DROP)) continue;
         int n = 0, used = 0;
-        if (c == E_DROP) { for (; n < s_ndrop; n++) s_file[n] = s_drop[n]; used = n; } else n = pick_files(tr("Disketten oder ZIP auswählen, beim installierten Ordner irgendeine Datei darin"), buf, sizeof buf, s_file, 64);
+        if (c == E_DROP) { for (; n < s_ndrop; n++) s_file[n] = s_drop[n]; used = n; } else n = pick_files(tr("Disketten oder ZIP auswählen (oder eine beliebige Datei aus dem installierten Ordner)"), buf, sizeof buf, s_file, 64);
         if (n < 0) s_state = S_NODIALOG;
         if (n > 0) { s_nfile = n; done = work(win, take, &quit); s_state = done ? S_DONE : reason(); if (g_firsttest) { printf("Versuch: Seite %d\n", s_state); fflush(stdout); } }
         drop(used);                                                       /* what came while copying is next */

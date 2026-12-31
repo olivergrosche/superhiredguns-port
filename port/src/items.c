@@ -302,7 +302,7 @@ static bool consume(World *w, int who, int i)                       /* straight 
         if (mech) { c->invalidt = 3; return true; }
         c->poison = 0; c->immunet = w16(t + 274) / 50.f; glint(c, t);
     } else {
-        if (c->fitness >= 65535 && !c->poison && (t[254] == K_REPAIR) == mech) { say(w, mech ? "KEIN SCHADEN ZU REPARIEREN" : "SCHON GANZ GESUND"); return true; }       /* not wasted */
+        if (c->fitness >= 65535 && !c->poison && (t[254] == K_REPAIR) == mech) { say(w, mech ? "NICHTS ZU REPARIEREN" : "SCHON GANZ GESUND"); return true; }       /* not wasted */
         if (!heal(w, c, t)) return true;
     }
     take(c, i); weigh(c);

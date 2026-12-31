@@ -167,7 +167,7 @@ bool data_init(const char *dir)
     if (!s_nmaps) { snprintf(g_err, sizeof g_err, tr("Keine Karten in %.200s"), dir); return false; }
     if (!load("Game/Misc.gfx", &s_misc, 0) || !load("Game/GameFast.dat", &g_fast, 0) || !load("Game/GameChip.dat", &g_chip, 0) || !load("Game/Items.gfx", &g_icons, 0) ||
         !load("ChSelect/Characters.dat", &g_chars, 0) || !load("Languages/Phrasebook.eng", &g_phrase[0], 0)) return false;
-    if (g_fast.n < 155412 || g_chip.n < 31376 + 7834 || g_misc.n < 110000) { snprintf(g_err, sizeof g_err, "%s", tr("Unbekannte Fassung der Spieldaten")); return false; }
+    if (g_fast.n < 155412 || g_chip.n < 31376 + 7834 || g_misc.n < 110000) { snprintf(g_err, sizeof g_err, "%s", tr("Unbekannte Version der Spieldaten")); return false; }
     g_items[0].p = g_fast.p + 103308; g_items[0].n = ITEMS * ITEMREC;                   /* names, weights, guns, ammunition */
     g_font[0].p = g_misc.p + 107756; g_font[0].n = g_misc.n - 107756;
     if (!load("Game/Items.ger", &g_items[1], 0) || g_items[1].n < ITEMS * ITEMREC || !load("Game/Foreign.font", &g_font[1], 0) || !load("Languages/Phrasebook.ger", &g_phrase[1], 0)) { g_items[1] = g_items[0]; g_font[1] = g_font[0]; g_phrase[1] = g_phrase[0]; }

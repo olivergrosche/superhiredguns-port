@@ -33,7 +33,7 @@ Above, the drawing code of 1993 at work (without the sky, which the game painted
 
 ## Play it together
 
-Player 1 opens the game, the others join from their own machine, at home or across the internet, or with a controller on the same one. Everybody picks his or her own mercenaries and keeps them, with everything they carry, through the whole campaign.
+Player 1 opens the game, the others join from their own machine, at home or across the internet, or with a controller on the same one. Everybody picks their own mercenaries and keeps them through the whole campaign, with everything they carry.
 
 <p align="center"><img src="screenshots/together.webp" alt="Four players on one PC screen; the same game with touch controls on a tablet and a phone"></p>
 
@@ -42,18 +42,18 @@ Player 1 opens the game, the others join from their own machine, at home or acro
 ## The Map Builder
 
 *Start a new game*, *Map Builder*: choose a setting and a place, from the ranger post in the woods to the freight depot in the spaceport, set size, levels, water, monsters, puzzles and equipment, and roll the dice. Every place has a building plan of its own; the dice decide how it turns out this time.
-The way out is blocked, and what opens it has to be found first.
+The way out is blocked, and you have to find what opens it.
 
 <p align="center"><img src="screenshots/map-builder.webp" alt="Six built maps: a stepped temple, a moated fort, an island with a cabin, a fortress, a bone crypt and a dockyard"></p>
 
 <p align="center"><img src="screenshots/map-builder-menu.png" width="640" alt="The page of the Map Builder: eight sliders, the code of the map and a view from above"></p>
 
-Each map has a code, for example `D9NF2-G7XJ3`. Type it in on any machine with the same version and you get exactly this map. Maps you like can be kept in a list, saved games work as everywhere, and in a network game everybody gets the map from player 1.
-This is an addition, there was nothing like it in the original. The maps use the graphics of your own copy of the game.
+Each map has a code, for example `D9NF2-G7XJ3`. Type it in on any machine with the same version and you get exactly this map. You can save the maps you like in a list, saved games work as everywhere, and in a network game everybody gets the map from player 1.
+This is new; the original had nothing like it. The maps use the graphics of your own copy of the game.
 
 ## Give orders
 
-In the original, a character nobody steers does not defend itself. Here your companions fight back, reload and heal on their own, and do what you tell them. Hold a button for the order wheel: go there, attack, collect, heal, hold your fire, stay, come to me.
+In the original, characters that nobody controls do not defend themselves. Here your companions fight back, reload and heal on their own, and do what you tell them. Hold a button for the order wheel: go there, attack, collect, heal, hold your fire, stay, come to me.
 
 <p align="center"><img src="screenshots/orders.webp" width="800" alt="Moving picture: the order wheel sends a companion ahead, then the team attacks"></p>
 
@@ -98,7 +98,7 @@ Only this version of 1993 has been tested, not the unfinished one for the CD32.
 ## Install
 
 Get the package for your system from the [latest release](https://github.com/olivergrosche/superhiredguns-port/releases/latest).
-The first start looks like this on every system; after that you never see it again.
+This is what the first start looks like on every system. You only see it once.
 
 <p align="center"><img src="screenshots/first-start.webp" width="720" alt="The page of the first start: choose your files or drop them on the window"></p>
 
@@ -106,15 +106,15 @@ The first start looks like this on every system; after that you never see it aga
 <summary><b>Windows</b></summary>
 
 Unpack the ZIP into a folder of your own and start `SuperHiredGuns.exe`. At the first start it asks for your files: choose them or drop them on the window. If a disk is missing or damaged, it says which one. The files are copied once, into the folder `daten` next to the program.
-Files that already lie next to the program are found without asking. Windows may warn at the first start, because the program is not signed (*More info*, *Run anyway*).
+If the files are already next to the program, it finds them by itself. Windows may warn at the first start, because the program is not signed (*More info*, *Run anyway*).
 Needs a graphics card with OpenGL 3.3.
 
 </details>
 <details>
 <summary><b>Linux</b></summary>
 
-For x86-64 with glibc 2.34 or newer (Ubuntu 22.04, Debian 12, SteamOS 3 and others). Unpack the archive into a folder of your own, start `SuperHiredGuns` and choose your files or drop them on the window. The file dialog is the one of your desktop (portal or `zenity`);
-without one, dropping them still works, or put the disk images next to the program. If that folder cannot be written to, everything goes to `~/.local/share/SuperHiredGuns`.
+For x86-64 with glibc 2.34 or newer (Ubuntu 22.04, Debian 12, SteamOS 3 and others). Unpack the archive into a folder of your own, start `SuperHiredGuns` and choose your files or drop them on the window. The game uses the file dialog of your desktop (portal or `zenity`).
+If there is none, drop the files on the window or put the disk images next to the program. If that folder cannot be written to, everything goes to `~/.local/share/SuperHiredGuns`.
 
 </details>
 <details>
@@ -129,28 +129,28 @@ Game files, saved games and settings are in `~/Library/Application Support/Super
 <details>
 <summary><b>Android</b></summary>
 
-Android 8 or newer, 64 bit; tested on 12, 16 and 17. Install the APK and copy your files into `Download` or `Documents`. The app asks for access to your files, finds the game, and copies it once. If a disk is missing or damaged, it says which one. You can take the access away again afterwards.
+Android 8 or newer, 64 bit; tested on 12, 16 and 17. Install the APK and copy your files into `Download` or `Documents`. The app asks for access to your files, finds the game, and copies it once. If a disk is missing or damaged, it says which one. You can revoke that access afterwards.
 
 </details>
 
 ## Network game, step by step
 
-One machine computes the game. Player 1 starts a new game there, chooses how many are playing and opens the network on the page *Who is playing?* (Y on the controller, the space bar, or a tap). Further players sign on there with a controller on the same machine, or from their own machine with *Start a new game*, *Join a network game*; an open game in the local network appears in the list, or type the address of the first machine.
+One machine runs the game. Player 1 starts a new game there, chooses how many are playing and opens the network on the page *Who is playing?* (Y on the controller, the space bar, or a tap). The other players join with a controller on the same machine, or from their own machine with *Start a new game*, *Join a network game*; an open game in the local network appears in the list, or type the address of the first machine.
 
-**Across the internet** it works with a code: on *Who is playing?* player 1 gets six digits (X on the controller, the backspace key, or a tap on *Over the internet too*) and tells them to the others, by phone for example. They choose *Start a new game*, *Join a network game*, *Join with an internet code* and type them in. Nothing has to be set up in a router. The code is a new one each time. It can be used until everybody has arrived, and again when somebody has left.
+**Across the internet** it works with a code: on *Who is playing?* player 1 gets six digits (X on the controller, the backspace key, or a tap on *Over the internet too*) and tells them to the others, by phone for example. They choose *Start a new game*, *Join a network game*, *Join with an internet code* and type them in. Nothing has to be set up in a router. You get a new code each time. It works until everybody has arrived, and again when somebody has left.
 
-Then everybody picks his or her own characters, wherever he or she sits. The map, the briefing and the results are shown on all screens; player 1 decides where to go.
+Then everybody picks their own characters, wherever they are. The map, the briefing and the results are shown on all screens; player 1 decides where to go.
 
-A mission that is already running can be opened too: pause, *Who plays whom?*, network. Whoever joins then gets a free character. Everybody keeps the character, with everything it carries, through the whole campaign. Saved games are kept on the first machine.
+A mission that is already running can be opened too: pause, *Who plays whom?*, network. Whoever joins then gets a free character. Everybody keeps their character through the whole campaign, with everything it carries. Saved games are kept on the first machine.
 
-Everybody needs the same version of the port and his or her own copy of the game. The first machine must let others in: say yes when its firewall asks (TCP and UDP port 28771). On a Mac, also allow the app to find devices in the local network, otherwise the machines never see each other. Only machines in a network at home get in that way; everybody else needs the code. There is no encryption, and at home no password, so only play with people you trust.
+Everybody needs the same version of the port and their own copy of the game. The first machine must let the others in, so allow it when the firewall asks (TCP and UDP port 28771). On a Mac, also allow the app to find devices in the local network, otherwise the machines never see each other. Only machines in your home network can join this way; everybody else needs the code. There is no encryption, and at home no password, so only play with people you trust.
 
-With a code the machines talk to each other directly, by UDP. Some mobile and company networks do not allow that; the game then says *No direct connection possible*, and there is no way around it yet. Keep the screens on: a phone or tablet that falls asleep loses the connection. After a lost connection, or when somebody changes from Wi-Fi to mobile data, join again with the same code.
+With a code the machines talk to each other directly, by UDP. Some mobile and company networks do not allow that. The game then says *No direct connection possible*, and so far there is no way around it. Keep the screens on: a phone or tablet that falls asleep loses the connection. After a lost connection, or when somebody changes from Wi-Fi to mobile data, join again with the same code.
 
 ### What the internet code sends
 
-Only when you ask for a code or type one in, the game contacts a small web script at `shg.superseven.io`, run by the maker of this port. It gets the internet and home network addresses of your machine and the version of the game. The players with the same code get your internet address, and only those whose game names the same internet address the one at home; that is how the machines find each other. Player 1's data is deleted when the game is closed for others, or, if it disappears without a word, by the next request of anybody, two minutes later at the earliest. Those who join are forgotten after about 20 seconds.
-To learn its own internet address, the game also asks public servers made for that (STUN: sipgate, Nextcloud, Cloudflare), which see that address too. The game itself never runs through any of these servers. The other players can see your internet address, as in any direct connection. More at [shg.superseven.io](https://shg.superseven.io/). A game in the home network contacts nobody outside.
+Only when you ask for a code or type one in, the game contacts a small web script at `shg.superseven.io`, run by the maker of this port. It gets the internet and home network addresses of your machine and the version of the game. The players with the same code get your internet address. The address of your machine in the home network only goes to players whose game reports the same internet address as yours, which normally means that they use the same connection. That is how the machines find each other. Player 1's data is deleted when the game is closed for others. If the connection simply breaks off, it is deleted after two minutes at the earliest, as soon as anybody contacts the server again. The data of those who join is deleted after about 20 seconds.
+To find out its own internet address, the game also asks public servers made for that (STUN: sipgate, Nextcloud, Cloudflare), which see that address too. The game itself never runs through any of these servers. The other players can see your internet address, as in any direct connection. More at [shg.superseven.io](https://shg.superseven.io/). If you only play in your home network, nobody outside is contacted.
 
 ## Controls
 
@@ -171,7 +171,7 @@ Everything else is in the game: `F1`, or START and *Controls*. The touch buttons
 
 ## What differs from the original
 
-Free movement and free aiming; companions think for themselves and go for air in time; surfacing and climbing out of deep water; the Map Builder; poison ends after a while; bullet holes and soot; grenades come round in the weapon change. Your shots do not hurt your own team, unless you switch
+Free movement and free aiming; companions think for themselves and come up for air in time; you can surface and climb out of deep water; the Map Builder; poison wears off after a while; bullet holes and soot; changing weapons also goes through your grenades. Your shots do not hurt your own team unless you switch
 *Friendly fire* on. Out of the box, falls are milder than in the original: one block down is free, two cost 10 % of full health, three 25 %, four 50 %, and from five on they are deadly, the same for every character (option *Damage from falls*: *As in the original*, *Modern, from two blocks up*, *None*). Water wears out equipment half as much as in the original (option *Water damage to equipment*: *As in the original*, *Half as much*, *None*). The sound of water stops for a character who died in it. Monsters can be made easier in the options.
 
 <details>

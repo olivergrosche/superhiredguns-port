@@ -24,6 +24,16 @@ static void built(int k, int W, int H, bool pad)                /* a page of the
     if (s_scr == F_BUILD && (s_viewat[1] + s_viewat[2] > s_h - FOOT || s_viewat[2] < 23 * 7)) { printf("Bild %d: Karte %d gross bei %d\n", k, s_viewat[2], s_viewat[1]); s_bad++; }
 }
 static void slotted(int i, int p) { s_slot[i] = (Slotinfo){ .on = true, .kind = G_BUILD, .place = GEN_MAP, .inside = i & 1, .team = { 1, 2, 6, 7 } }; gen_encode(&(GenSet){ { (uint8_t)(p / 3), 1, 1, (uint8_t)(p % 3), 1, 1, 1, 1 }, (uint32_t)p }, s_slot[i].code); }
+static void oneline(void)                                      /* menu texts that stand in one line and are not made smaller: do they fit the smallest window? The lines at the foot (with wide gaps) choose their letters themselves */
+{
+    bool on = false; const int was = g_lang;
+    for (int i = 0; i < text_count(); i++) {
+        if (!strcmp(text_pair(i, false), "Im Netzwerk mitspielen")) on = true;
+        if (!strcmp(text_pair(i, false), "anordnen ...")) on = false;
+        for (int l = 0; l < 2 && on; l++) { const char *t = text_pair(i, !l); g_lang = l; if (!strstr(t, "     ") && !strstr(t, "T.B.S.") && width(&s_low, t) > 640 - 16) { printf("zu breit fuer eine Zeile (%d): %s\n", width(&s_low, t), t); s_bad++; } }
+    }
+    g_lang = was;
+}
 int main(int ac, char **av)
 {
     const int W = atoi(av[2]), H = atoi(av[3]); s_out = av[4];
@@ -61,5 +71,5 @@ int main(int ac, char **av)
     for (int i = 0; i < 6; i++) slotted(i, i * 7 % 15);
     s_scr = F_SLOTS; s_from = F_TITLE; s_saving = false; s_sel = 1; built(57, W, H, false); s_go = s_slot[1]; s_goslot = 6; s_scr = F_TITLE; s_sel = 0; page(58, W, H, false);
     for (int p = 0; p < PLACES && ac > 7; p++) { setplace(p); for (int i = 1; i < GEN_SLIDERS; i++) if (i != GS_PLACE) s_gs.v[i] = (uint8_t)((p + i) % 3); front_open(F_BUILD); s_sel = p % GB_ROWS; built(60 + p, W, H, p & 1); g_game.dest = GEN_MAP; s_scr = F_BRIEF; s_t = 5; built(80 + p, W, H, p & 1); }          /* every place */
-    printf("Kartenbaukasten: %d Fehler\n", s_bad); return s_bad > 0;
+    oneline(); printf("Kartenbaukasten und einzeilige Texte: %d Fehler\n", s_bad); return s_bad > 0;
 }

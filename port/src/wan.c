@@ -373,17 +373,17 @@ static void answer(void)                        /* the thread is done */
     if (!mine_) { atomic_store(&s_j.st, 0); return; }
     if (st != 200 || (strncmp(o, "OK\n", 3) && strncmp(o, "NO ", 3))) {
         if (s_st == W_OPEN) { atomic_store(&s_j.st, 0); return; }                         /* asks again soon */
-        fail(st == 0 ? "Der Vermittler im Internet antwortet nicht" : "Der Vermittler im Internet antwortet falsch"); atomic_store(&s_j.st, 0); return;
+        fail(st == 0 ? "Der Server für die Internet-Codes antwortet nicht" : "Der Server für die Internet-Codes hat gerade ein Problem"); atomic_store(&s_j.st, 0); return;
     }
     if (!strncmp(o, "NO ", 3)) {
         const char *w = o + 3;
         if (s_st == W_OPEN) { if (!strncmp(w, "code", 4)) { s_st = W_ASK; s_code[0] = s_token[0] = 0; s_nknown = 0; } }               /* forgotten there, for instance after a long sleep: a new one */
-        else fail(!strncmp(w, "code", 4) ? "Diesen Code gibt es nicht oder nicht mehr" : !strncmp(w, "version", 7) ? "Dort läuft eine andere Fassung des Spiels" : !strncmp(w, "slow", 4) ? "Zu viele Versuche, bitte eine Minute warten" : !strncmp(w, "full", 4) ? "Das Spiel ist voll" : "Der Vermittler im Internet antwortet falsch");
+        else fail(!strncmp(w, "code", 4) ? "Diesen Code gibt es nicht oder nicht mehr" : !strncmp(w, "version", 7) ? "Dort läuft eine andere Version des Spiels" : !strncmp(w, "slow", 4) ? "Zu viele Versuche, bitte eine Minute warten" : !strncmp(w, "full", 4) ? "Das Spiel ist voll" : "Der Server für die Internet-Codes hat gerade ein Problem");
         atomic_store(&s_j.st, 0); return;
     }
     o += 3;
-    if (s_st == W_ASK && s_giver) { if (sscanf(o, "%7s %31s", s_code, s_token) == 2) { s_st = W_OPEN; s_asked = net_clock(); say(""); } else fail("Der Vermittler im Internet antwortet falsch"); }
-    else if (s_st == W_ASK) { int id; char key[20], list[320]; if (sscanf(o, "%d %17s %319s", &id, key, list) == 3) { punch(id, key, list); s_st = W_PUNCH; s_t = net_clock(); say("Verbinde ..."); } else fail("Der Vermittler im Internet antwortet falsch"); }
+    if (s_st == W_ASK && s_giver) { if (sscanf(o, "%7s %31s", s_code, s_token) == 2) { s_st = W_OPEN; s_asked = net_clock(); say(""); } else fail("Der Server für die Internet-Codes hat gerade ein Problem"); }
+    else if (s_st == W_ASK) { int id; char key[20], list[320]; if (sscanf(o, "%d %17s %319s", &id, key, list) == 3) { punch(id, key, list); s_st = W_PUNCH; s_t = net_clock(); say("Verbinde ..."); } else fail("Der Server für die Internet-Codes hat gerade ein Problem"); }
     else if (s_st == W_OPEN) heard_of(o);
     atomic_store(&s_j.st, 0);
 }
@@ -429,7 +429,7 @@ Link *wan_next(void)
         if (t - p->since > (s_giver ? 20 : 15)) { p->on = false; continue; }
         trying = true; if (t - p->last > (t - p->since < 3 ? .15 : .5)) { p->last = t; for (int w = 0; w < p->n; w++) knock(p->key, 0, &p->way[w]); }
     }
-    if (s_st == W_PUNCH) { if (s_nnew) { s_st = W_DONE; say(""); } else if (!trying) fail("Keine direkte Verbindung möglich, oft so bei Mobilfunk und in Firmen"); }
+    if (s_st == W_PUNCH) { if (s_nnew) { s_st = W_DONE; say(""); } else if (!trying) fail("Keine direkte Verbindung möglich (Mobilfunk oder Firmennetz?)"); }
     for (int i = 0; i < 8; i++) if (s_l[i]) flush_(s_l[i]);
     if (!s_nnew) return NULL;
     Link *l = s_new[0]; memmove(s_new, s_new + 1, --s_nnew * sizeof *s_new); return l;

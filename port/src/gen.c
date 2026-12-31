@@ -91,21 +91,21 @@ const char *const GEN_PLACES[5][3] = {
     { "Rangerposten", "Insel mit Hütte", "Wasserburg" }, { "Stufentempel", "Schlucht", "Felsbunker" }, { "Reaktor", "Festung", "Tiefbau" },
     { "Brutstätte", "Skelettschiff", "Knochengruft" }, { "Hafenhof", "Hangar", "Frachtlager" } };
 static const char *const BRIEFS[5][3] = {                                              /* has to be true for every map of the place */
-    { "Der Rangerposten im Wald schweigt. Das Tor nach draußen ist zu. Sucht auf dem Gelände und darunter, was es öffnet.",
-      "Eine Hütte auf einer Insel. Der Weg zum Ausgang ist versperrt. Was ihn öffnet, liegt in den Stollen darunter.",
-      "Eine Burg aus Holz, der Graben tief, die Zugbrücke offen. Der Schalter liegt in den Stollen unter der Wiese." },
-    { "Ein Tempel im Talkessel. Der Ausgang liegt in seinem Schrein, die Siegel davor brecht ihr in den Krypten darunter.",
-      "Die Brücke über die Schlucht ist zerbrochen. Drüben wartet der Ausgang, und er wird bewacht.",
-      "Ein Bunker hinter einer Felsspalte. Das Ausgangstor liegt gleich neben dem Eingang. Was es öffnet, liegt tief im Berg." },
-    { "Der Reaktor läuft, aber niemand meldet sich. Der Weg zum Ausgang ist versperrt. Findet unten, was ihn öffnet.",
-      "Ein Turm in einem ummauerten Hof. Die Tore sind zu. Was sie öffnet, liegt unter dem Hof, auf den Mauern oder im Turm.",
-      "Unter dem Glasboden liegt der Tiefbau. Das Tor zum Ausgang ist versperrt. Der Weg, es zu öffnen, führt dort hinunter." },
-    { "Der Bau lebt. Der Ausgang ist zu sehen, aber versperrt. Was ihn öffnet, bewacht die Königin am Grund des Schlunds.",
-      "Ein Skelettschiff im Fels. Das Tor hinaus ist zu. Was es öffnet, liegt im Herzen. Greift ihr zu, bricht der Rumpf auf.",
-      "Eine Totenstadt um ein Mausoleum. Der Ausgang liegt darin, verschlossen. Was ihn öffnet, liegt unten in den Grüften." },
-    { "Der Hafenhof ist verlassen, der Weg zum Startfeld versperrt. Was ihn öffnet, liegt am Hof oder in den Decks darunter.",
-      "Ein Raumhafen ohne Besatzung. Der Ausgang ist zu. Was ihn öffnet, liegt in den Hangars, im Turm oder unter dem Feld.",
-      "Ein Frachtlager voller Kisten. Man sieht den Ausgang, aber der Weg ist versperrt. Was ihn freimacht, steckt im Lager." } };
+    { "Der Rangerposten im Wald meldet sich nicht mehr. Das Tor nach draußen ist zu. Sucht oben und unter der Erde, bis ihr es aufbekommt.",
+      "Eine Hütte auf einer Insel. Der Weg zum Ausgang ist versperrt. Um ihn freizubekommen, müsst ihr in die Stollen darunter.",
+      "Eine Holzburg mit tiefem Graben, und die Zugbrücke ist hochgezogen. Der Schalter dafür ist in den Stollen unter der Wiese." },
+    { "Ein Tempel im Talkessel. Der Ausgang liegt in seinem Schrein und ist versiegelt. Die Siegel brecht ihr unten in den Krypten.",
+      "Die Brücke über die Schlucht ist eingestürzt. Der Ausgang liegt auf der anderen Seite und wird bewacht.",
+      "Ein Bunker hinter einer Felsspalte. Das Ausgangstor ist gleich neben dem Eingang, aber zu. Um es zu öffnen, müsst ihr tief in den Berg." },
+    { "Der Reaktor läuft, aber niemand meldet sich. Der Weg zum Ausgang ist versperrt. Um ihn freizubekommen, müsst ihr nach unten.",
+      "Ein Turm in einem ummauerten Hof, die Tore sind zu. Sucht unter dem Hof, auf den Mauern und im Turm, wie ihr sie aufbekommt.",
+      "Unter dem Glasboden liegt der Tiefbau. Das Tor zum Ausgang ist versperrt. Um es zu öffnen, müsst ihr dort hinunter." },
+    { "Der Bau lebt. Ihr seht den Ausgang, aber er ist versperrt. Was ihr zum Öffnen braucht, bewacht die Königin ganz unten im Schlund.",
+      "Ein Skelettschiff im Fels, das Tor hinaus ist zu. Was ihr zum Öffnen braucht, liegt in seinem Herzen. Nehmt ihr es, bricht der Rumpf auf.",
+      "Eine Totenstadt rund um ein Mausoleum. Darin ist der Ausgang, aber er ist verschlossen. Sucht unten in den Grüften, wie ihr ihn aufbekommt." },
+    { "Der Hafenhof ist verlassen, der Weg zum Startfeld versperrt. Sucht am Hof und in den Decks darunter, wie ihr ihn freibekommt.",
+      "Ein Raumhafen ohne Besatzung, der Ausgang ist zu. Sucht in den Hangars, im Turm und unter dem Feld, wie ihr ihn aufbekommt.",
+      "Ein Frachtlager voller Kisten. Ihr seht den Ausgang, aber der Weg dorthin ist versperrt. Was ihr braucht, findet ihr irgendwo im Lager." } };
 const char *gen_value(const GenSet *s, int i)
 {
     if (i < 0 || i >= GEN_SLIDERS) return "";
@@ -261,7 +261,7 @@ bool gen_build(const GenSet *s0)
     s.v[GS_ENV] %= 5; for (int i = 1; i < GEN_SLIDERS; i++) s.v[i] %= 3; s.seed %= GEN_SEEDS;
     const int env = s.v[GS_ENV];
     if (!s_donor[env]) { s_donor[env] = donor(DONOR[env]); s_mdonor[env] = donor(MDONOR[env]); }
-    if (!s_donor[env] || !s_mdonor[env] || !g_fast.p) { snprintf(g_err, sizeof g_err, "%s", tr("Karte zum Bauen fehlt")); return false; }
+    if (!s_donor[env] || !s_mdonor[env] || !g_fast.p) { snprintf(g_err, sizeof g_err, "%s", tr("Zum Bauen fehlt eine Karte des Originalspiels")); return false; }
     g_genmap = NULL;
     want = (Want){ .env = env, .size = s.v[GS_SIZE], .levels = s.v[GS_LEVELS], .place = s.v[GS_PLACE], .water = s.v[GS_WATER], .monsters = s.v[GS_MONSTERS], .puzzles = s.v[GS_PUZZLES], .gear = s.v[GS_GEAR] };
     uint64_t key = (uint64_t)s.seed;

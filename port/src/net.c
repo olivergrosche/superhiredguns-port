@@ -287,7 +287,7 @@ bool net_next(int *peer, int *type, const uint8_t **d, size_t *n)
                     p->ready = true; post(p, M_WELCOME, NULL, 0); *type = M_JOINED; return true;
                 }
                 if (q[4] == M_WELCOME) { p->ready = true; note("Verbunden"); *type = M_JOINED; return true; }
-                net_close(); note("Dort läuft eine andere Fassung des Spiels"); *type = M_LEFT; return true;
+                net_close(); note("Dort läuft eine andere Version des Spiels"); *type = M_LEFT; return true;
             }
             turn = (i + 1) % GUESTS; *type = q[4]; *d = q + 5; *n = k - 1; return true;
         }

@@ -125,7 +125,7 @@ static bool join(int i)
 static void leave(int i, bool unplugged)
 {
     int c = s_pads[i].ch, was = mates();
-    if (i == s_p1) { s_p1 = -1; s_padgone = true; say(&W, s_fingers ? "CONTROLLER 1 GETRENNT" : "CONTROLLER 1 GETRENNT - TASTATUR GEHT WEITER"); if (!unplugged) return; }
+    if (i == s_p1) { s_p1 = -1; s_padgone = true; say(&W, s_fingers ? "CONTROLLER 1 GETRENNT" : "CONTROLLER 1 GETRENNT - WEITER MIT DER TASTATUR"); if (!unplugged) return; }
     else if (c >= 0) { s_pads[i].ch = -1; toteam(c); note("%s GEHÖRT WIEDER ZUM TEAM", W.ch[c].name, 0); }
     s_pads[i].wait = true;
     if (unplugged) { if (!isfar(i)) SDL_GameControllerClose(s_pads[i].c); memset(&s_pads[i], 0, sizeof s_pads[i]); s_pads[i].ch = -1; }
@@ -168,14 +168,14 @@ static void nextview(void) { s_mode = (s_mode + 1) % (mates() ? 3 : 4); }
 static const char *HELP[] = { "SUPERHIREDGUNS - STEUERUNG", "", "\tCONTROLLER\tTASTATUR UND MAUS",
     "LAUFEN, RENNEN\tLINKER STICK\tW A S D, UMSCHALT", "UMSEHEN\tRECHTER STICK\tMAUS", "SCHIESSEN, BENUTZEN\tRT\tLINKE MAUSTASTE", "GRANATE: IN DIE HAND, DANN\tRT\tLINKE MAUSTASTE",
     "NACHLADEN\tLT, X\tRECHTE MAUSTASTE, R", "WAFFE WECHSELN\tKREUZ LINKS, RECHTS\tMAUSRAD", "NEHMEN, SCHALTEN, SCHIEBEN\tA\tE", "BLOCK ZIEHEN\tDAVOR X\tDAVOR R", "AUFTAUCHEN\tA HALTEN\tLEERTASTE",
-    "INVENTAR, KARTE, WERTE\tY, BACK\tI, M, C", "  REITER WECHSELN\tKREUZ LINKS, RECHTS\tPFEILE, Q", "  FENSTER ZU\tB\tESC", "  INVENTAR: WÄHLEN\tKREUZ HOCH, RUNTER\tPFEILE, MAUSRAD", "  IN DIE HAND NEHMEN\tA\tE, LINKE MAUSTASTE", "  ESSEN, HEILEN DIREKT\tRT\tLEERTASTE", "  ABLEGEN, INFO\tX, R3\tG, B",
+    "INVENTAR, KARTE, WERTE\tY, BACK\tI, M, C", "  REITER WECHSELN\tKREUZ LINKS, RECHTS\tPFEILE, Q", "  FENSTER ZU\tB\tESC", "  INVENTAR: WÄHLEN\tKREUZ HOCH, RUNTER\tPFEILE, MAUSRAD", "  IN DIE HAND NEHMEN\tA\tE, LINKE MAUSTASTE", "  SOFORT ESSEN, HEILEN\tRT\tLEERTASTE", "  ABLEGEN, INFO\tX, R3\tG, B",
     "  KARTE: SCHIEBEN, ZOOM\tLINKER STICK, LT, RT\tMAUS ZIEHEN, RAD", "  EBENE, ZUR FIGUR\tKREUZ HOCH, RUNTER, A\tPFEILE, RECHTE TASTE",
     "FIGUR WECHSELN\tLB, RB\t1 2 3 4", "TEAM FOLGT, WARTET\tB\tF", "BEFEHLSRAD FÜR DAS TEAM\tB HALTEN, LINKER STICK\tF HALTEN, MAUS", "TEAM: HIN, ANGRIFF, HOLEN\tKREUZ HOCH\tV, MITTLERE MAUSTASTE", "TEAM BEI MIR SAMMELN\tKREUZ RUNTER\tN", "HELMLAMPE\tR3\tL", "BILDSCHIRMANSICHT\tLINKEN STICK DRÜCKEN\tTAB", "", "NUR IM TEST", "ANDERE KARTE\tBACK + LB, RB\tBILD AUF, BILD AB", "TÜR TROTZDEM ÖFFNEN\tBACK + A\tT", "MONSTER UMSCHALTEN\tBACK + R3\tF10", 
     "EFFEKTE, PIXEL, SPRACHE\tSTART, OPTIONEN\tF2, F3, F4", "", "KLANG", "MUSIK WECHSELN, AUS\tBACK + HOCH, RUNTER\tF5", "LAUTSTÄRKE\tBACK + LINKS, RECHTS\tF8 EFFEKTE, F9 MUSIK", "KLANGBILD, STEREO\tSTART, OPTIONEN\tF6 A500 / A1200, F7",
     "", "KOOP: CONTROLLER ANSTECKEN, ER ÜBERNIMMT EINE FREIE FIGUR", "EIGENE FIGUR, AUSSTEIGEN\tBACK + B", "PAUSE, SPEICHERN, MENÜ\tSTART\tESC", "HILFE, VOLLBILD\tSTART, STEUERUNG\tF1, F11" };
 
 static const int HELPCOL[3] = { 8, 132, 252 }; enum { HELPW = 376 };
-static const char *HELPF[] = { "SUPERHIREDGUNS - MIT DEN FINGERN", "", "\tFINGER", "LAUFEN, RENNEN\tLINKS AUFLEGEN UND SCHIEBEN, WEITER = RENNEN", "UMSEHEN\tRECHTS WISCHEN", "SCHIESSEN, BENUTZEN\tRECHTS KURZ TIPPEN", "DAUERFEUER\tRECHTS LIEGEN LASSEN, WISCHEN ZIELT",
+static const char *HELPF[] = { "SUPERHIREDGUNS - TOUCH-STEUERUNG", "", "\tFINGER", "LAUFEN, RENNEN\tLINKS AUFLEGEN UND SCHIEBEN, WEITER = RENNEN", "UMSEHEN\tRECHTS WISCHEN", "SCHIESSEN, BENUTZEN\tRECHTS KURZ TIPPEN", "DAUERFEUER\tFINGER RECHTS LIEGEN LASSEN, WISCHEN = ZIELEN",
     "AUFNEHMEN, SCHALTER, TÜR\tAKTION", "AUFTAUCHEN\tAKTION HALTEN", "BLOCK SCHIEBEN, ZIEHEN\tDAVOR: SCHIEBEN, ZIEHEN", "NACHLADEN, NÄCHSTE WAFFE\tLADEN, WAFFE", "FIGUR WECHSELN\tIHRE KLEINE ANSICHT ANTIPPEN", "", "TEAM FOLGT, WARTET\tTEAM",
     "BEFEHLSRAD\tTEAM HALTEN, IN DIE RICHTUNG ZIEHEN", "TEAM ZUM FADENKREUZ\tDORTHIN", "TEAM ZU MIR\tSAMMELN", "", "INVENTAR\tLISTE MIT DEM FINGER SCHIEBEN", "KARTE\tEIN FINGER SCHIEBT, ZWEI ZOOMEN", "", "EIN CONTROLLER KANN JEDERZEIT DAZUKOMMEN" };
 /* Whole steps of the mouse wheel. A trackpad, or a wheel without notches, sends many small steps whose whole part is 0: those are added up
@@ -597,7 +597,7 @@ static void host_listen(bool playing)               /* what has arrived from the
         if (type == M_JOINED) {
             for (i = 0; i < 4 && s_pads[i].c; i++) {}
             s_farpad[g] = i < 4 ? i : -1; s_begun[g] = false;
-            if (i < 4) { memset(&s_pads[i], 0, sizeof s_pads[i]); s_pads[i].c = (SDL_GameController *)&s_far[i]; s_pads[i].ch = -1; s_pads[i].wait = true; if (playing) say(&W, "EIN MITSPIELER AUS DEM NETZ IST DA"); else front_hint("Verbunden"); }
+            if (i < 4) { memset(&s_pads[i], 0, sizeof s_pads[i]); s_pads[i].c = (SDL_GameController *)&s_far[i]; s_pads[i].ch = -1; s_pads[i].wait = true; if (playing) say(&W, "EIN MITSPIELER IST DAZUGEKOMMEN"); else front_hint("Verbunden"); }
         } else if (type == M_LEFT) { if (i >= 0) leave(i, true); s_farpad[g] = -1; s_begun[g] = false; sync_end(g); }
         else if (type == M_NAV && n == sizeof(FarNav)) { FarNav v; memcpy(&v, d, n); if (v.dx) s_farnav[g].dx = (int8_t)(v.dx > 5 ? 5 : v.dx < -5 ? -5 : v.dx); s_farnav[g].ok |= v.ok != 0; s_farnav[g].back |= v.back != 0; if (v.pick >= 1 && v.pick <= 4) s_farnav[g].pick = v.pick; }
         else if (i < 0 || !playing || s_pads[i].ch < 0) continue;
@@ -661,7 +661,7 @@ static bool guest_listen(void)                      /* false = the mission could
             if (t.map == GEN_MAP) {                     /* a built map: from its code, and it has to come out the same */
                 GenSet gs; t.code[GEN_CODE - 1] = 0;
                 fits = gen_decode(t.code, &gs) && gen_build(&gs);
-                if (fits && g_geninfo.sum != t.sum) { net_close(); guest_over(); front_open(F_NET); front_hint("Die gebaute Karte weicht ab"); return false; }
+                if (fits && g_geninfo.sum != t.sum) { net_close(); guest_over(); front_open(F_NET); front_hint("Die gebaute Karte ist nicht dieselbe wie bei Spieler 1"); return false; }
             }
             for (int i = 0; i < 4; i++) fits &= t.team[i] >= 0 && t.team[i] < 12;
             if (!fits) continue;
@@ -1804,7 +1804,7 @@ static void quicken(int *pixel, float dt, bool measure)
     const float avg = sum / n; sum = 0; n = 0;
     const int was = *pixel;
     if (from && avg > before * .85f) { *pixel = from; from = 0; s_pixset = true; }
-    else if (avg > 1 / 45.f && *pixel < 3) { from = *pixel; before = avg; ++*pixel; rest = 0; note("PIXELGRÖSSE %.0s%d: LÄUFT SO FLÜSSIGER", "", *pixel); }
+    else if (avg > 1 / 45.f && *pixel < 3) { from = *pixel; before = avg; ++*pixel; rest = 0; note("PIXELGRÖSSE %.0s%d: SO LÄUFT ES FLÜSSIGER", "", *pixel); }
     else from = 0;
     if (getenv("HG_LAHM")) printf("   %.1f ms je Bild: Pixelgroesse %d -> %d\n", avg * 1000, was, *pixel);
 }

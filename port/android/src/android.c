@@ -374,7 +374,7 @@ int SDL_ShowSimpleMessageBox(Uint32 f, const char *t, const char *m, SDL_Window 
 {
     void start_say(SDL_Window *win, const char *head, const char *text); (void)f; (void)w; LOG("%s: %s", t, m);
     if (s_pbw || !SDL_CreateWindow("", 0, 0, 0, 0, 0)) return 0;
-    start_say(&s_window, "Das Spiel kann nicht starten.", m); return 0;
+    start_say(&s_window, "Das Spiel lässt sich nicht starten.", m); return 0;
 }
 
 /* ---------------------------------------------------------------- start */

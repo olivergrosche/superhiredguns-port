@@ -268,7 +268,7 @@ bool order_give(World *w, int by, int who, int what, int cell, int foe)
     }
     w->follow = false; for (int i = 0; i < 4; i++) if (i != w->active && w->ch[i].order == O_FOLLOW) w->follow = true;
     if (what == O_FIRE) { report(w, cell ? "%s: FEUER EINGESTELLT" : "%s: FEUER FREI", name); return done > 0; }
-    if (what == O_HEAL) { report(w, done ? "%s VERSORGT SICH" : "%s: NICHTS ZU HEILEN ODER KEINE MITTEL", name); return done > 0; }
+    if (what == O_HEAL) { report(w, done ? "%s HEILT SICH" : "%s: SCHON GESUND ODER NICHTS ZUM HEILEN DABEI", name); return done > 0; }
     if (what == O_LOOT) { report(w, done ? "%s SAMMELT EIN" : "%s: NICHTS ZU HOLEN IN DER NÄHE", name); return done > 0; }
     if (!done) { report(w, "%s KOMMT DA NICHT HIN", name); return false; }
     if (what == O_PICK) for (int i = 0; i < 4; i++) if (w->ch[i].order == O_PICK && i != by && leader(w, i) == by) name = w->ch[i].name;
@@ -487,7 +487,7 @@ void companion(World *w, int i, float dt)
         { int x, y, z; split(c->post, &x, &y, &z);
           if (r == 1 || (hypotf(x + .5f - c->x, y + .5f - c->y) < .6f && fabsf(z - c->z) < .6f)) {
             bool ok = items_take(w, c, c->post);
-            report(w, ok ? "%s HAT ES" : "%s KANN NICHT MEHR TRAGEN", c->name); r = -2;
+            report(w, ok ? "%s HAT ES" : "%s KANN NICHTS MEHR TRAGEN", c->name); r = -2;
             if (ok && c->loot) { int b = c->back, p = c->post0, k = nextloot(w, c, p); if (k >= 0) { order_set(w, i, O_PICK, k, -1); c->back = b; c->post0 = p; c->loot = true; break; } }
           }
           if (r < 0) { int b = c->back, p = c->post0; order_set(w, i, b, 0, -1); if (b == O_HOLD) c->post = p; } }
@@ -495,7 +495,7 @@ void companion(World *w, int i, float dt)
     case O_ATTACK: {
         int k = hunt(w, c);
         if (k < 0 || !item_isgun(c->hand.id)) {
-            if ((c->calm += dt) > 2) { int b = c->back, p = c->post0; report(w, "%s: NICHTS MEHR ZU SEHEN", c->name); order_set(w, i, b, 0, -1); if (b == O_HOLD) c->post = p; }
+            if ((c->calm += dt) > 2) { int b = c->back, p = c->post0; report(w, "%s: KEIN GEGNER MEHR ZU SEHEN", c->name); order_set(w, i, b, 0, -1); if (b == O_HOLD) c->post = p; }
             break;
         }
         c->calm = 0;

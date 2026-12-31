@@ -330,7 +330,7 @@ int front_seat(void)
     const int v = vacancy();
     if (v && (s_scr == F_JOIN || s_scr == F_TEAM || (s_scr == F_BRIEF && has(v)))) { g_here[v] = true; if (s_scr == F_JOIN) s_t = 0; return v; }
     if (s_scr == F_TEAM && g_players < 4) {              /* one more than expected: the places are given out anew, everybody chooses his or her own */
-        memcpy(g_own, OWN[g_players], sizeof g_own); g_here[++g_players] = true; s_n = s_n > 1 ? 1 : s_n; hint("Ein Spieler mehr: Die Wahl geht neu los"); return g_players;
+        memcpy(g_own, OWN[g_players], sizeof g_own); g_here[++g_players] = true; s_n = s_n > 1 ? 1 : s_n; hint("Ein Spieler ist dazugekommen, die Auswahl beginnt von vorn"); return g_players;
     }
     if (s_scr == F_BRIEF) front_open(F_WHO);             /* the team is chosen already: who plays whom? */
     if (s_scr == F_WHO) for (int p = 2; p < 5; p++) if (!g_here[p]) { g_here[p] = true; s_whocur[p] = 0; return p; }
@@ -780,7 +780,7 @@ int front_step(World *w, const Nav *n, float dt)
             static int sure; const int whose = s_n && g_own[s_n - 1] ? g_own[s_n - 1] : 1, turn = s_n < 4 ? (g_own[s_n] ? g_own[s_n] : 1) : whose; char t[60];      /* team full: the last choice is the turn of its owner */
             if (!s_n) { if (n->back) front_open(F_PLAYERS); break; }
             if (whose == (n->back ? 1 : turn) || (n->back && sure == s_n && s_note > 0)) { s_n--; sure = 0; break; }
-            snprintf(t, sizeof t, tr(n->back ? "Die Figur gehört Spieler %d, noch einmal: weg damit" : "Die Figur gehört Spieler %d"), whose); hint(t); sure = n->back ? s_n : 0;
+            snprintf(t, sizeof t, tr(n->back ? "Die Figur gehört Spieler %d. Noch einmal, um sie wegzunehmen" : "Die Figur gehört Spieler %d"), whose); hint(t); sure = n->back ? s_n : 0;
             break;
         }
         if (n->ok && s_n < 4) {
@@ -797,7 +797,7 @@ int front_step(World *w, const Nav *n, float dt)
         stepworld(n, dt);
         if (!n->ok || !s_cur) break;
         if (s_cur == 13) hint("Die Landezone ist leer");
-        else if (s_cur != g_game.place && !linked(g_game.place, s_cur)) hint("Zu weit weg - nur über Nachbarorte");
+        else if (s_cur != g_game.place && !linked(g_game.place, s_cur)) hint("Zu weit weg - du kannst nur zu einem Nachbarort");
         else { g_game.dest = s_cur; front_open(g_game.seen[s_cur] ? F_ASK : F_BRIEF); }
         break;
     case F_ASK:
@@ -879,7 +879,7 @@ int front_step(World *w, const Nav *n, float dt)
         if (n->back || !s_nkept) { front_open(F_BUILD); s_sel = GB_LIST; break; }
         if (s_sel >= s_nkept) s_sel = s_nkept - 1;
         if (n->x) {                                              /* X or backspace, twice: away with it */
-            if (sure != s_sel || s_note <= 0) { sure = s_sel; hint("Noch einmal: löschen"); break; }
+            if (sure != s_sel || s_note <= 0) { sure = s_sel; hint("Noch einmal, um sie zu löschen"); break; }
             memmove(s_kept + s_sel, s_kept + s_sel + 1, (size_t)(s_nkept - s_sel - 1) * sizeof *s_kept); s_nkept--; sure = -1; kartfile(true); hint("Gelöscht");
             if (s_sel >= s_nkept && s_sel) s_sel--;
             break;
@@ -917,10 +917,10 @@ int front_step(World *w, const Nav *n, float dt)
         bool world = s_from == F_WORLD;                         /* from the world map the same page saves, loads and leaves */
         if (n->back || n->start) { if (world) front_open(F_WORLD); else { s_scr = s_from; s_t = 2; s_sel = 0; } break; }
         if ((k = menu(n, 6 + world * 2)) < 0) break;
-        if (k == 6) { s_saving = !s_saving; s_sel = 1; hint(s_saving ? "Jetzt wird gespeichert" : "Jetzt wird geladen"); }
+        if (k == 6) { s_saving = !s_saving; s_sel = 1; hint(s_saving ? "Wähle einen Platz zum Speichern" : "Wähle einen Platz zum Laden"); }
         else if (k == 7) front_open(F_TITLE);
         else if (s_saving) {
-            if (!k) hint("Dieser Platz speichert von selbst");
+            if (!k) hint("Hier speichert das Spiel von selbst");
             else if (front_save(w, k, s_from == F_PAUSE)) { slotread(k, &s_slot[k]); hint("Gespeichert"); }
             else hint("Speichern ist fehlgeschlagen");
         } else if (!s_slot[k].on) hint("Dieser Platz ist leer");
@@ -1055,8 +1055,8 @@ static void netrow(int y)                                       /* the host: sha
         mid(&s_low, q, s_w / 2, y + 5, has_ ? GOLD : BLUE, 256);
         if (has_ && s_note <= 0) { mid(&s_low, "Dort: Neues Spiel starten, Im Netzwerk mitspielen, Internet-Code.", s_w / 2, y + 34, BLUE, 200); return; }
     }
-    if (s_note <= 0 && open && net_barred()) mid(&s_low, "macOS sperrt das Netzwerk: Datenschutz & Sicherheit, Lokales Netzwerk.", s_w / 2, y + 34, GOLD, 256);
-    else if (s_note <= 0) mid(&s_low, open ? "Dort: Neues Spiel starten, Im Netzwerk mitspielen." : *net_note() ? net_note() : "Weitere Spieler: mit einem Controller oder übers Netzwerk.", s_w / 2, y + 34, BLUE, 200);
+    if (s_note <= 0 && open && net_barred()) mid(&s_low, "macOS sperrt es: Datenschutz & Sicherheit, Lokales Netzwerk.", s_w / 2, y + 34, GOLD, 256);
+    else if (s_note <= 0) mid(&s_low, open ? "Am anderen Gerät: Neues Spiel starten, Im Netzwerk mitspielen." : *net_note() ? net_note() : "Weitere Spieler: mit einem Controller oder übers Netzwerk.", s_w / 2, y + 34, BLUE, 200);
 }
 static void joining(void)                                       /* everybody presses A once */
 {
@@ -1105,7 +1105,7 @@ static void slots(void)
         bool on = i == s_sel;
         if (i >= 6) {
             int y = y0 + 50 + 6 * 43 + (i - 6) * 22; hot(x, y, 600, 22, H_PICK, i);
-            fill(x, y, 600, 20, on ? 0x6A4420 : 0x1A1008, 220); put(&s_low, i == 7 ? "Zum Hauptmenü" : s_saving ? "Lieber laden" : "Lieber speichern", x + 8, y + 2, on ? WHITE : BLUE, 256);
+            fill(x, y, 600, 20, on ? 0x6A4420 : 0x1A1008, 220); put(&s_low, i == 7 ? "Zum Hauptmenü" : s_saving ? "Stattdessen laden" : "Stattdessen speichern", x + 8, y + 2, on ? WHITE : BLUE, 256);
             continue;
         }
         int y = y0 + 50 + i * 43; const Slotinfo *q = &s_slot[i]; hot(x, y, 600, 43, H_PICK, i);
@@ -1124,7 +1124,7 @@ static void slots(void)
 }
 static void options(void)
 {
-    static const char *const N[OPT_COUNT + 1] = { "Ansicht", "Pixelgröße", "Fadenkreuz", "Fadenkreuzfarbe", "Effekte", "Sprache", "Lautstärke Effekte", "Lautstärke Musik", "Klangbild", "Stereo", "Monster", "Eigenbeschuss", "Automatisch nachladen", "Schaden bei Stürzen", "Wasserschaden an der Ausrüstung", "Tasten für die Finger", "Zurück" },
+    static const char *const N[OPT_COUNT + 1] = { "Ansicht", "Pixelgröße", "Fadenkreuz", "Fadenkreuzfarbe", "Effekte", "Sprache", "Lautstärke Effekte", "Lautstärke Musik", "Klangbild", "Stereo", "Monster", "Eigenbeschuss", "Automatisch nachladen", "Schaden bei Stürzen", "Wasserschaden an der Ausrüstung", "Tasten auf dem Bildschirm", "Zurück" },
         *const V[OPT_COUNT][4] = { { "Vier gleich große", "Eine groß, drei klein", "Vollbild, drei klein", "Vollbild, nur eine" }, { 0 }, { "Punkt", "Kleines Kreuz", "Größeres Kreuz" }, { "Weiß", "Grün", "Rot" }, { "aus", "an" }, { "English", "Deutsch" }, { 0 }, { 0 }, { "Amiga 500, warm", "Amiga 1200, hell" },
             { "Wie am Amiga", "Weich, für Kopfhörer" }, { "Wie im Original", "Leicht, ein Viertel Schaden", "Friedlich" }, { "aus", "an, wie im Original" }, { "aus, wie im Original", "an" }, { "Wie im Original", "Modern, erst ab zwei Blöcken", "Keiner" }, { "Wie im Original", "Halb so viel", "Keiner" }, { "anordnen ..." } };
     const int rows = opts() + 1, pitch = lim((s_h - FOOT - 46) / rows, 18, 30), x = s_w / 2 - 290, y0 = lim((s_h - FOOT - 46 - rows * pitch) / 2, 0, 999);       /* as airy as the window allows */
@@ -1386,7 +1386,7 @@ void front_draw(const World *w, int W, int H, bool pad)
     case F_NET: {
         const NetGame *g; const int c = net_games(&g), far_ = net_meets(), y0 = cy - 60; char r[120];
         bars(130); mid(&s_mid, "Im Netzwerk mitspielen", s_w / 2, cy - 172, CHROME, 200);
-        mid(&s_low, "Das andere Gerät wählt mehrere Mitspieler und öffnet dort das Netzwerk.", s_w / 2, cy - 112, SOFT, 256);
+        mid(&s_low, "Das andere Gerät muss sein Spiel zuerst im Netzwerk öffnen.", s_w / 2, cy - 112, SOFT, 256);
         for (int i = 0; i < c + far_ + 1; i++) {
             const int y = y0 + i * 30; const bool on = i == s_sel;
             if (i < c) snprintf(r, sizeof r, tr("Beitreten: %s  (%s)"), g[i].name, g[i].addr);
@@ -1395,7 +1395,7 @@ void front_draw(const World *w, int W, int H, bool pad)
             fill(s_w / 2 - 290, y, 580, 26, on ? 0x6A4420 : 0x1A1008, 220); if (on) box(s_w / 2 - 290, y, 580, 26, 0xFFDFCC);
             put(&s_low, r, s_w / 2 - 280, y + 5, on ? WHITE : BLUE, 256); hot(s_w / 2 - 290, y, 580, 30, H_PICK, i);
         }
-        if (net_barred()) { mid(&s_low, "macOS lässt das Spiel nicht ins Netzwerk: Systemeinstellungen,", s_w / 2, y0 + (c + far_ + 1) * 30 + 12, GOLD, 256); mid(&s_low, "Datenschutz & Sicherheit, Lokales Netzwerk, SuperHiredGuns einschalten.", s_w / 2, y0 + (c + far_ + 1) * 30 + 32, GOLD, 256); }
+        if (net_barred()) { mid(&s_low, "macOS lässt das Spiel nicht ins Netzwerk: Systemeinstellungen,", s_w / 2, y0 + (c + far_ + 1) * 30 + 12, GOLD, 256); mid(&s_low, "Datenschutz & Sicherheit, Lokales Netzwerk: Spiel einschalten.", s_w / 2, y0 + (c + far_ + 1) * 30 + 32, GOLD, 256); }
         else if (*net_note()) mid(&s_low, net_note(), s_w / 2, y0 + (c + far_ + 1) * 30 + 12, GOLD, 256);
         else if (!c) mid(&s_low, "Im Heimnetz ist noch kein offenes Spiel zu sehen.", s_w / 2, y0 + (c + far_ + 1) * 30 + 12, BLUE, 256);
         snprintf(t, sizeof t, tr("%s: auswählen     %s: zurück"), OK, BACK);
@@ -1413,8 +1413,8 @@ void front_draw(const World *w, int W, int H, bool pad)
     case F_OUTRO: centred(&s_end[s_outpage ? 1 : 0], W, H, H); memset(s_c, 0, (size_t)s_w * s_h * 4); ending(); snprintf(t, sizeof t, tr("%s: weiter"), OK); break;
     case F_KEYS:
         if (s_from != F_PAUSE) bars(90);
-        mid(&s_low, "Tasten mit dem Finger an ihren Platz ziehen.", s_w / 2, (int)(s_h * .33f), WHITE, 256);
-        mid(&s_low, "Aufeinander geht nicht, dann springt sie zurück.", s_w / 2, (int)(s_h * .375f), SOFT, 256);
+        mid(&s_low, "Zieh die Tasten mit dem Finger dorthin, wo du sie haben willst.", s_w / 2, (int)(s_h * .33f), WHITE, 256);
+        mid(&s_low, "Liegen zwei aufeinander, springt die Taste zurück.", s_w / 2, (int)(s_h * .375f), SOFT, 256);
         break;
     case F_OPTIONS:
         if (s_from != F_PAUSE) bars(90);
@@ -1425,7 +1425,7 @@ void front_draw(const World *w, int W, int H, bool pad)
     case F_GENLIST: bars(90); keptlist(); if (g_touch && !pad) snprintf(t, sizeof t, tr("Antippen: übernehmen     %s: zurück"), BACK); else snprintf(t, sizeof t, tr("%s: übernehmen     %s: löschen     %s: zurück"), OK, pad ? "X" : tr("Rücktaste"), BACK); break;
     case F_SLOTS: if (s_from != F_PAUSE) bars(90); slots(); snprintf(t, sizeof t, tr("%s: auswählen     %s: zurück"), OK, BACK); break;
     }
-    if (!g_me && scr != F_WHO) snprintf(t, sizeof t, "%s", tr("Die Anmeldung ist vorbei. Im Einsatz bekommst du eine freie Figur."));
+    if (!g_me && scr != F_WHO) snprintf(t, sizeof t, "%s", tr("Zu spät. Im Einsatz bekommst du eine freie Figur."));
     else if (g_me != 1 && (scr == F_ASK || scr == F_BRIEF || scr == F_DONE || scr == F_OUTRO || scr == F_FAILED)) snprintf(t, sizeof t, "%s", tr("Spieler 1 macht weiter."));
     if (*t) foot(t);
     if (s_note > 0) { int n = width(&s_low, s_msg) + 24; fill(s_w / 2 - n / 2, s_h - 96, n, 24, 0x2A1A0A, 240); box(s_w / 2 - n / 2, s_h - 96, n, 24, 0x66CCFF); mid(&s_low, s_msg, s_w / 2, s_h - 91, GOLD, 256); }
