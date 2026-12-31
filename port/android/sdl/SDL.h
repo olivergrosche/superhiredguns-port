@@ -32,7 +32,7 @@ int SDL_ShowSimpleMessageBox(Uint32 f, const char *t, const char *m, SDL_Window 
 enum { SDL_QUIT = 0x100, SDL_WINDOWEVENT = 0x200, SDL_KEYDOWN = 0x300, SDL_KEYUP, SDL_MOUSEMOTION = 0x400, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_MOUSEWHEEL, SDL_CONTROLLERDEVICEADDED = 0x653, SDL_CONTROLLERDEVICEREMOVED };
 enum { SDL_WINDOWEVENT_FOCUS_GAINED = 12, SDL_WINDOWEVENT_FOCUS_LOST, SDL_BUTTON_LEFT = 1, SDL_BUTTON_MIDDLE, SDL_BUTTON_RIGHT, SDL_BUTTON_LMASK = 1 };
 #define SDL_TOUCH_MOUSEID ((Uint32)-1)
-enum { SDL_FINGERDOWN = 0x700, SDL_FINGERUP, SDL_FINGERMOTION };
+enum { SDL_FINGERDOWN = 0x700, SDL_FINGERUP, SDL_FINGERMOTION, SDL_DROPFILE = 0x1000 };
 int SDL_ShortSide(void);                        /* not part of SDL: shorter side of the screen in units of 1/160 inch; a phone has about 440, a tablet 600 and more */
 void SDL_RawFingers(bool on);                   /* not part of SDL: on = every finger as it is, off = taps and swipes for the menus */
 #define SDL_GL_GetCurrentWindow() ((SDL_Window *)0)
@@ -45,6 +45,7 @@ typedef union {
     struct { Uint32 type; int x, y; } wheel;
     struct { Uint32 type; int which; } cdevice;
     struct { Uint32 type; int64_t fingerId; float x, y; } tfinger;
+    struct { Uint32 type; char *file; } drop;
 } SDL_Event;
 int SDL_PollEvent(SDL_Event *e); int SDL_PushEvent(SDL_Event *e);
 const Uint8 *SDL_GetKeyboardState(int *n);

@@ -1,24 +1,22 @@
-/* Linux only: the two windows of the first start, done with SDL3 (file dialog of the desktop); the same two functions as pick.c for Windows */
+/* Linux only: the file dialog of the first start, done with SDL3 (the one of the desktop); the same function as pick.c for Windows */
 #include <SDL3/SDL.h>
 #include <string.h>
-static char *s_buf; static size_t s_size; static const char **s_file; static int s_max, s_n, s_done;
+static char *s_buf; static size_t s_size; static const char **s_file; static int s_max, s_n, s_done; static intptr_t s_turn;
 static void SDLCALL got(void *u, const char *const *l, int filter)
 {
-    size_t at = 0; (void)u; (void)filter; s_n = l ? 0 : -1;
-    for (; l && *l && s_n < s_max; l++) { const size_t k = strlen(*l) + 1; if (at + k > s_size) break; memcpy(s_buf + at, *l, k); s_file[s_n++] = s_buf + at; at += k; }
+    size_t at = 0; (void)filter; if ((intptr_t)u != s_turn) return;         /* the answer of a dialog nobody waits for any more */
+    s_n = l ? 0 : -1;
+    for (; l && *l && s_n < s_max; l++) { if (!**l) continue; const size_t k = strlen(*l) + 1; if (at + k > s_size) break; memcpy(s_buf + at, *l, k); s_file[s_n++] = s_buf + at; at += k; }
     s_done = 1;
 }
-void pick_say(const char *title, const char *text) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title, text, NULL); }
-int pick_files(const char *title, const char *text, const char *ask, char *buf, size_t size, const char **file, int max)
+int pick_files(const char *ask, char *buf, size_t size, const char **file, int max)
 {
-    const SDL_MessageBoxButtonData b[2] = { { SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "X" }, { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "OK" } };
-    const SDL_MessageBoxData m = { SDL_MESSAGEBOX_INFORMATION, NULL, title, text, 2, b, NULL }; int hit = 0;
-    (void)ask; if (!SDL_ShowMessageBox(&m, &hit) || hit != 1) return 0;
     s_buf = buf; s_size = size; s_file = file; s_max = max; s_n = s_done = 0;
-    SDL_ShowOpenFileDialog(got, NULL, NULL, NULL, 0, NULL, true);
-    while (!s_done) { SDL_PumpEvents(); SDL_Delay(10); }
-    if (s_n < 0) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, SDL_GetError(), NULL); return 0; }       /* neither a portal nor zenity: the files can still be put beside the program */
-    return s_n;
+    const SDL_PropertiesID p = SDL_CreateProperties(); SDL_SetStringProperty(p, SDL_PROP_FILE_DIALOG_TITLE_STRING, ask); SDL_SetBooleanProperty(p, SDL_PROP_FILE_DIALOG_MANY_BOOLEAN, true); SDL_SetPointerProperty(p, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, SDL_GL_GetCurrentWindow());
+    SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFILE, got, (void *)++s_turn, p); SDL_DestroyProperties(p);
+    while (!s_done) { SDL_PumpEvents(); if (SDL_HasEvent(SDL_EVENT_QUIT)) { s_turn++; return 0; } SDL_Delay(10); }        /* the window was closed: the page sees that too */
+    SDL_FlushEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP); SDL_FlushEvents(SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP);
+    return s_n;                                                          /* -1: neither a portal nor zenity; the files can still be dropped on the window or put beside the program */
 }
 
 /* ---------------------------------------------------------------- one POST by HTTPS for wan.c: libcurl of the system, which nearly every desktop has; the status, 0 = no answer */

@@ -163,18 +163,31 @@ static const struct { const char *de, *en; } TEXT[] = {
     { "Datei fehlt: %s", "File missing: %s" }, { "Figur defekt: %s", "Damaged figure: %s" }, { "Datei defekt: %s", "Damaged file: %s" }, { "Keine Karten in %.200s", "No maps in %.200s" }, { "Unbekannte Fassung der Spieldaten", "Unknown edition of the game files" },
     { "Karte %d hat %d Bytes", "Map %d has %d bytes" }, { "OpenGL-Funktion fehlt: gl%s", "OpenGL function missing: gl%s" },
     { "kein OpenGL ES 3", "no OpenGL ES 3" },
-    /* ---- first start under Windows */
-    { "SuperHiredGuns braucht deine eigenen Dateien von Hired Guns (Amiga, 1993).\n\nWähle im nächsten Fenster eins davon aus:\n\n-  die fünf Disketten-Abbilder (ADF), alle zusammen markiert\n-  eine ZIP-Datei mit dem Spiel\n-  die Datei \"Hired Guns\" im Ordner der installierten Fassung\n\nDie Dateien werden einmal in den Ordner \"daten\" neben dem Programm kopiert.",
-      "SuperHiredGuns needs your own copy of Hired Guns (Amiga, 1993).\n\nIn the next window choose one of these:\n\n-  the five disk images (ADF), all of them selected together\n-  a ZIP file with the game\n-  the file \"Hired Guns\" in the folder of the installed version\n\nThe files are copied once into the folder \"daten\" next to the program." },
-    { "SuperHiredGuns braucht deine eigenen Dateien von Hired Guns (Amiga, 1993).\n\nWähle im nächsten Fenster eins davon aus:\n\n-  die fünf Disketten-Abbilder (ADF), alle zusammen markiert\n-  eine ZIP-Datei mit dem Spiel\n-  den Ordner der installierten Fassung\n\nDie Dateien werden einmal kopiert, das Original bleibt, wo es ist.",
-      "SuperHiredGuns needs your own copy of Hired Guns (Amiga, 1993).\n\nIn the next window choose one of these:\n\n-  the five disk images (ADF), all of them selected together\n-  a ZIP file with the game\n-  the folder of the installed version\n\nThe files are copied once, the originals stay where they are." },
-    { "Darin war keine vollständige Fassung von Hired Guns zu finden. Es müssen alle fünf Disketten dabei sein.", "No complete copy of Hired Guns was found in there. All five disks are needed." }, { "Hired Guns auswählen", "Choose Hired Guns" },
-    /* ---- first start under Android, 49 letters at most */
-    { "DAS SPIEL KANN NICHT STARTEN:", "THE GAME CANNOT START:" }, { "TIPPEN ODER A = SCHLIESSEN", "TAP OR A = CLOSE" }, { "SUCHE DIE SPIELDATEN ...", "LOOKING FOR THE GAME FILES ..." },
-    { "NICHTS GEFUNDEN. KOPIEREN, DANN NOCHMAL TIPPEN.", "NOTHING FOUND. COPY THE FILES, THEN TAP AGAIN." }, { "DIE APP BRAUCHT DEINE EIGENEN SPIELDATEIEN:", "THE APP NEEDS YOUR OWN COPY OF THE GAME:" },
-    { "DIE FÜNF DISKETTEN DES AMIGA-SPIELS (ADF)", "THE FIVE DISKS OF THE AMIGA GAME (ADF)" }, { "ODER DEN ORDNER DER INSTALLIERTEN FASSUNG,", "OR THE FOLDER OF THE INSTALLED VERSION," }, { "AUCH ALS ZIP-DATEI.", "ALSO AS A ZIP FILE." },
-    { "1. NACH DOWNLOAD ODER DOCUMENTS KOPIEREN.", "1. COPY IT TO DOWNLOAD OR DOCUMENTS." }, { "2. TIPPEN ODER A: SUCHEN.", "2. TAP OR A: SEARCH." }, { "2. TIPPEN ODER A: ZUGRIFF AUF ALLE DATEIEN", "2. TAP OR A: ALLOW ACCESS TO ALL FILES," },
-    { "   ERLAUBEN, DANN ZURÜCK ZUR APP.", "   THEN COME BACK TO THE APP." }, { "SIE WERDEN EINMAL IN DIE APP KOPIERT.", "THEY ARE COPIED INTO THE APP ONCE." },
+    /* ---- first start (start.c) */
+    { "Zum Spielen brauchst du dein eigenes Hired Guns für den Amiga: die fünf Disketten (.adf, auch als ZIP) oder den installierten Ordner.", "To play you need your own copy of Hired Guns for the Amiga: its five disks (.adf, also zipped) or the folder it is installed in." },
+    { "Dateien auswählen", "Choose files" }, { "Oder einfach hier hineinziehen.", "Or just drop them here." }, { "Inoffizieller Fan-Port", "Unofficial fan port" },
+    { "Einen Moment …", "One moment …" }, { "Die Dateien werden geprüft und kopiert.", "The files are being checked and copied." },
+    { "Alles da!", "All set!" }, { "Die Dateien sind kopiert. Deine Originale liegen unverändert, wo sie waren.", "The files have been copied. Your originals are unchanged, where they were." },
+    { "Diskette %s fehlt noch.", "Disk %s is still missing." }, { "Disketten %s fehlen noch.", "Disks %s are still missing." }, { " und ", " and " },
+    { "Was du schon gewählt hast, ist in Ordnung. Such jetzt nur noch heraus, was fehlt.", "What you have chosen so far is fine. Now just pick what is missing." },
+    { "Diskette %s ist beschädigt.", "Disk %s is damaged." }, { "Disketten %s sind beschädigt.", "Disks %s are damaged." }, { "Die Datei lässt sich nicht ganz lesen. Versuch es mit einer anderen Kopie.", "The file cannot be read completely. Try another copy." },
+    { "Das ist nicht Hired Guns.", "That is not Hired Guns." }, { "Diese Disketten kenne ich nicht. Gebraucht werden die fünf unveränderten Disketten des Spiels von 1993.", "These disks are something else. Needed are the five unchanged disks of the game from 1993." },
+    { "Dieses Format geht leider nicht.", "Sorry, not this format." }, { "Es gehen ADF-Dateien, ZIP und der installierte Ordner. Andere Archive bitte zuerst entpacken.", "ADF files, ZIP and the installed folder will do. Please unpack other archives first." },
+    { "Das Kopieren hat nicht geklappt.", "The files could not be copied." }, { "Ist die Festplatte voll? Oder der Ordner des Spiels gesperrt? Dann verschieb ihn zum Beispiel auf den Desktop.", "Is the disk full? Or the folder of the game locked? Then move it to the desktop, for example." },
+    { "Darin war kein ganzes Hired Guns.", "No complete Hired Guns in there." }, { "Gebraucht werden die fünf Disketten (.adf, auch als ZIP) oder der installierte Ordner mit allem, was darin ist.", "Needed are the five disks (.adf, also zipped) or the installed folder with everything in it." },
+    { "Die Auswahl geht hier nicht auf.", "There is no file dialog here." }, { "Zieh die Dateien in dieses Fenster. Oder leg sie neben das Programm und starte es neu.", "Drop the files on this window. Or put them beside the program and start it again." },
+    { "Disketten oder ZIP auswählen, beim installierten Ordner irgendeine Datei darin", "Choose the disks or a ZIP, for the installed folder any file in it" },
+    { "Damit startet das Spiel nicht.", "The game cannot start with this." }, { "Mindestens eine Datei ist beschädigt oder aus einer anderen Fassung. Versuch es mit einer anderen Kopie.", "At least one file is damaged or from another version. Try another copy." },
+    { "Die ZIP-Datei ist beschädigt.", "The ZIP file is damaged." }, { "Sie lässt sich nicht ganz auspacken. Versuch es mit einer anderen Kopie.", "It cannot be unpacked completely. Try another copy." },
+    /* ---- the same under Android */
+    { "Mindestens eine Datei ist beschädigt oder aus einer anderen Fassung. Leg andere in den Ordner Download und such dann noch einmal.", "At least one file is damaged or from another version. Put others into the folder Download, then search again." },
+    { "Zum Spielen brauchst du dein eigenes Hired Guns für den Amiga: die fünf Disketten (.adf, auch als ZIP) oder den installierten Ordner. Leg sie in den Ordner Download.", "To play you need your own copy of Hired Guns for the Amiga: its five disks (.adf, also zipped) or the folder it is installed in. Put it into the folder Download." },
+    { "Zugriff erlauben", "Allow access" }, { "Danach zurück zu dieser App.", "Then come back to this app." }, { "Suchen", "Search" },
+    { "Leg sie zu den anderen in den Ordner Download und such dann noch einmal.", "Put them with the others into the folder Download, then search again." },
+    { "Die Datei lässt sich nicht ganz lesen. Leg eine andere Kopie dazu und such dann noch einmal.", "The file cannot be read completely. Add another copy, then search again." },
+    { "Ist der Speicher voll? Mach etwas Platz und such dann noch einmal.", "Is the storage full? Make some room, then search again." }, { "Nichts gefunden.", "Nothing found." },
+    { "Leg die fünf Disketten (.adf, auch als ZIP) oder den installierten Ordner in den Ordner Download und such dann noch einmal.", "Put the five disks (.adf, also zipped) or the installed folder into the folder Download, then search again." },
+    { "Das Spiel kann nicht starten.", "The game cannot start." }, { "Schließen", "Close" },
 };
 
 const char *tr(const char *de)

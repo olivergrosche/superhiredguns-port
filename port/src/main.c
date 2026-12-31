@@ -1762,37 +1762,31 @@ static int filmrun(const char *name, int ww, int wh, int mode, int who, int fram
 }
 
 #ifndef __ANDROID__
-int pick_files(const char *title, const char *text, const char *kinds, char *buf, size_t size, const char **file, int max);       /* pick.c */
-void pick_say(const char *title, const char *text);
-/* The game files are not there yet: whatever lies next to the program is taken without asking, else the player shows where they are. gone: thought better of it */
-#ifdef __APPLE__
-#define ASK "SuperHiredGuns braucht deine eigenen Dateien von Hired Guns (Amiga, 1993).\n\nWähle im nächsten Fenster eins davon aus:\n\n-  die fünf Disketten-Abbilder (ADF), alle zusammen markiert\n-  eine ZIP-Datei mit dem Spiel\n-  den Ordner der installierten Fassung\n\nDie Dateien werden einmal kopiert, das Original bleibt, wo es ist."
-#else
-#define ASK "SuperHiredGuns braucht deine eigenen Dateien von Hired Guns (Amiga, 1993).\n\nWähle im nächsten Fenster eins davon aus:\n\n-  die fünf Disketten-Abbilder (ADF), alle zusammen markiert\n-  eine ZIP-Datei mit dem Spiel\n-  die Datei \"Hired Guns\" im Ordner der installierten Fassung\n\nDie Dateien werden einmal in den Ordner \"daten\" neben dem Programm kopiert."
-#endif
-static bool takeover(const char *base, bool quiet, bool *gone)
+bool start_run(SDL_Window *win, const char *base, bool broken); extern const char *g_firsttest;       /* start.c */
+/* The game files are not there yet: whatever lies next to the program is taken without asking; if there is nothing, the page of the first start asks for them */
+static bool takeover(const char *base)
 {
-    char to[1100], fresh[1100], dir[1100]; static char buf[32768]; const char *file[64];
+    char to[1100], fresh[1100], dir[1100];
     snprintf(to, sizeof to, "%sdaten", base); snprintf(fresh, sizeof fresh, "%sdaten.neu", base); snprintf(dir, sizeof dir, "%s", *base ? base : "."); 
     for (char *p = dir; *p; p++) if (*p == '\\') *p = '/';
     if (strlen(dir) > 1 && dir[strlen(dir) - 1] == '/') dir[strlen(dir) - 1] = 0;
-    if (import_ok(to)) return false;                /* they are there; what is wrong is something else */
+    static char skip[1200]; snprintf(skip, sizeof skip, "%s/daten", dir); import_skip = skip;        /* it is not there, or the game cannot read what is there */
 #ifdef __APPLE__
     const char *hg_Bundled(const char *name); const char *z = hg_Bundled("daten.zip");      /* only in a personal build */
     if (z && import_zip(z, fresh) && import_settle(fresh, to)) return true;
 #endif
-    if (import_search(dir, fresh, 2) && import_settle(fresh, to)) return true;
-    import_clear(fresh);
-    while (!quiet) {
-        const int n = pick_files("SuperHiredGuns", tr(ASK), tr("Hired Guns auswählen"), buf, sizeof buf, file, 64);
-        if (!n) { *gone = true; return false; }
-        if (import_files(file, n, fresh) && import_settle(fresh, to)) return true;
-        import_clear(fresh);
-        pick_say("SuperHiredGuns", tr("Darin war keine vollständige Fassung von Hired Guns zu finden. Es müssen alle fünf Disketten dabei sein."));
-    }
-    return false;
+    if (import_search(dir, fresh, 2) && data_init(fresh) && import_settle(fresh, to)) return true;
+    import_clear(fresh); return false;
 }
 #endif
+#ifndef __ANDROID__
+static void fit(int *w, int *h)                      /* the window never larger than the screen */
+{
+    SDL_Rect r; if (SDL_GetDisplayUsableBounds(0, &r) || r.w < 640 || r.h < 440) return;
+    const float k = fminf(1, fminf(r.w * .94f / *w, r.h * .9f / *h)); *w = (int)(*w * k); *h = (int)(*h * k);
+}
+#endif
+extern bool g_langset;                                /* start.c */
 static bool german(void)                              /* what the system speaks: German or, for everybody else, English; only until the player chooses */
 {
     SDL_Locale *l = SDL_GetPreferredLocales(); const bool g = l && l->language && !strncmp(l->language, "de", 2);
@@ -1824,17 +1818,20 @@ int main(int ac, char **av)
     int map = 1, mode = 0, ww = 1600, wh = 900, pixel = 1, steps = 0, fire = 0, gren = 0, bench = 0, full = 0, who = 0, win0 = 0, give = 0, autot = 0, coop = 0, orders = 0, gear = 0, game = 0; bool direct = false;
     const char *shot = NULL, *data = NULL, *at = NULL, *allat = NULL, *kcode = NULL;
     int shove = 0, tug = 0; bool taps = false, winst = false, fing = false, duo = false, wild = false; bool silent = getenv("SDL_AUDIODRIVER") && !strcmp(getenv("SDL_AUDIODRIVER"), "dummy"); const char *wav = NULL, *pic = NULL; int picat = 0; int foes = 0, refill = -1; bool back = false; const char *guns = "", *film = NULL; bool war = false, mute = false, shown = false, help = true, fwd = false, testhelp = false, infow = false, tuse = false;
-    char path[1024] = "";
+    char path[1200] = ""; bool sized = false, first = false; (void)sized; (void)first;                 /* first: self test of the first start */
     W.fx = 1; W.follow = true;
     for (int i = 1; i < ac; i++) {
         #define ARG(n) (!strcmp(av[i], n) && i + 1 < ac)
         if (ARG("--shot")) shot = av[++i]; else if (ARG("--data")) data = av[++i]; else if (ARG("--map")) map = atoi(av[++i]); else if (ARG("--karte")) kcode = av[++i];
-        else if (ARG("--mode")) mode = atoi(av[++i]) & 3; else if (ARG("--size")) sscanf(av[++i], "%dx%d", &ww, &wh); else if (ARG("--at")) at = av[++i];
+        else if (ARG("--mode")) mode = atoi(av[++i]) & 3; else if (ARG("--size")) sized = sscanf(av[++i], "%dx%d", &ww, &wh) == 2; else if (ARG("--at")) at = av[++i];
         else if (ARG("--steps")) steps = atoi(av[++i]); else if (ARG("--fire")) fire = atoi(av[++i]); else if (ARG("--schieben")) shove = atoi(av[++i]); else if (ARG("--ziehen")) tug = atoi(av[++i]); else if (ARG("--gren")) gren = atoi(av[++i]);
         else if (ARG("--pixel")) pixel = atoi(av[++i]); else if (ARG("--bench")) bench = atoi(av[++i]); else if (ARG("--autotest")) autot = atoi(av[++i]);
         else if (ARG("--team")) sscanf(av[++i], "%d,%d,%d,%d", &g_team[0], &g_team[1], &g_team[2], &g_team[3]); else if (ARG("--char")) who = atoi(av[++i]) & 3; else if (ARG("--others")) allat = av[++i]; else if (ARG("--win")) win0 = atoi(av[++i]); else if (ARG("--item")) give = atoi(av[++i]); else if (ARG("--lang")) g_lang = atoi(av[++i]) & 1;
         else if (!strcmp(av[i], "--nofx")) W.fx = 0; else if (!strcmp(av[i], "--sichtbar")) shown = true; else if (!strcmp(av[i], "--koop")) coop = autot = 1; else if (!strcmp(av[i], "--befehle")) orders = autot = 1; else if (!strcmp(av[i], "--ausruestung")) gear = autot = 1; else if (!strcmp(av[i], "--spiel")) game = autot = 1; else if (!strcmp(av[i], "--baukasten")) game = autot = s_buildtest = 1; else if (!strcmp(av[i], "--karte-direkt")) direct = true; else if (!strcmp(av[i], "--vorfuehren2")) gear = autot = 1, s_show = true, help = false; else if (!strcmp(av[i], "--vorfuehren")) orders = autot = 1, s_show = true; else if (!strcmp(av[i], "--orig")) g_near = .5f; else if (!strcmp(av[i], "--kampf")) war = true; else if (!strcmp(av[i], "--waffen") && i + 1 < ac) guns = av[++i]; else if (!strcmp(av[i], "--mitte")) g_hold = 0; else if (!strcmp(av[i], "--parade")) parade = true; else if (!strcmp(av[i], "--boden")) back = true; else if (!strcmp(av[i], "--film") && i + 1 < ac) film = av[++i]; else if (!strcmp(av[i], "--nachladen") && i + 1 < ac) refill = atoi(av[++i]); else if (!strcmp(av[i], "--monster") && i + 1 < ac) foes = atoi(av[++i]); else if (!strcmp(av[i], "--stumm")) mute = true; else if (!strcmp(av[i], "--wav") && i + 1 < ac) wav = av[++i]; else if (!strcmp(av[i], "--bild") && i + 2 < ac) { picat = atoi(av[++i]); pic = av[++i]; } else if (!strcmp(av[i], "--vollbild")) full = 1; else if (!strcmp(av[i], "--forward")) fwd = true;
         else if (!strcmp(av[i], "--gles")) g_es = true; else if (!strcmp(av[i], "--netzhost")) { s_nettest = autot = 1; } else if (ARG("--netzfeldzug")) { s_nettest = 4; autot = 1; s_netaddr = av[++i]; } else if (ARG("--netzmenue")) { s_nettest = 5; autot = 1; game = true; s_netaddr = av[++i]; } else if (ARG("--netzwahl")) { s_nettest = 6; autot = 1; game = true; s_netaddr = av[++i]; } else if (ARG("--netzmit")) { s_nettest = 3; autot = 1; s_netaddr = av[++i]; } else if (ARG("--netzgast")) { s_nettest = 2; autot = 1; s_netaddr = av[++i]; } else if (!strcmp(av[i], "--affe") && i + 1 < ac) { wild = true; game = true; autot = atoi(av[++i]); } else if (!strcmp(av[i], "--mitspieler")) { duo = true; game = true; autot = 1; } else if (!strcmp(av[i], "--fenster")) { winst = true; autot = 1; } else if (!strcmp(av[i], "--finger")) { fing = true; autot = 1; } else if (!strcmp(av[i], "--tippen")) { taps = true; game = true; autot = 1; } else if (!strcmp(av[i], "--help")) testhelp = true; else if (!strcmp(av[i], "--info")) infow = true; else if (!strcmp(av[i], "--use")) tuse = true;
+#ifndef __ANDROID__
+        else if (ARG("--erststart")) { g_firsttest = av[++i]; first = true; }
+#endif
         else if (!strncmp(av[i], "--", 2) && (i == 1 || strncmp(av[i - 1], "--", 2))) { printf("Unbekannter Schalter: %s\n", av[i]); return 2; }          /* never opens a window by mistake */
     }
     bool test = shot || bench || (film && !autot), hidden = (test || autot) && !shown;
@@ -1845,27 +1842,41 @@ int main(int ac, char **av)
     if (hidden) SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");      /* tests do not push themselves in front there */
     SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_VIDEO | (test ? 0u : SDL_INIT_GAMECONTROLLER) | (test || mute || (autot && !silent) ? 0u : SDL_INIT_AUDIO)) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
-    if (!test && !autot) g_lang = german();         /* tests speak German unless they are told otherwise */
+    if (!test && !autot && !g_langset && !first) g_lang = german();         /* tests speak German unless they are told otherwise */
     char *base = SDL_GetBasePath();
     static const char *TRY[] = { "daten", "../../orig/hd" };
-    bool ok = false;
-    if (data) ok = data_init(data);
+    bool ok = false, ask = false, broken = false;   /* ask: the page of the first start; broken: the game files are there, but cannot be read */
+    (void)broken; if (data) ok = data_init(data);
     for (int i = 0; i < 2 && !ok && !data; i++) { snprintf(path, sizeof path, "%s%s", base ? base : "", TRY[i]); ok = data_init(path); }
 #ifndef __ANDROID__
     if (!ok && !data) {                             /* the first start */
-        bool gone = false;
-        if (takeover(base ? base : "", autot || test, &gone)) { snprintf(path, sizeof path, "%sdaten", base ? base : ""); ok = data_init(path); }
-        if (gone) { SDL_Quit(); return 0; }
+        snprintf(path, sizeof path, "%sdaten", base ? base : "");
+        if (takeover(base ? base : "")) ok = data_init(path); else { broken = import_ok(path); ask = !autot && !test; }
     }
+    if (g_firsttest) { ok = false; ask = hidden = true; }
+    if (!hidden && !shown && !full && !sized) fit(&ww, &wh);
 #endif
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, g_es ? 0 : 3); SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, g_es ? SDL_GL_CONTEXT_PROFILE_ES : SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
-    SDL_Window *win = ok ? SDL_CreateWindow("SuperHiredGuns", shown ? 9000 : SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, SDL_WINDOW_OPENGL | (hidden ? SDL_WINDOW_HIDDEN | SDL_WINDOW_BORDERLESS : SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0))) : NULL;
+    SDL_Window *win = ok || ask ? SDL_CreateWindow("SuperHiredGuns", shown ? 9000 : SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, SDL_WINDOW_OPENGL | (hidden ? SDL_WINDOW_HIDDEN | SDL_WINDOW_BORDERLESS : SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0))) : NULL;
 #ifndef __ANDROID__
     if (win && !hidden) SDL_SetWindowMinimumSize(win, 640, 440);               /* what the menus need */
 #endif
     SDL_GLContext ctx = win ? SDL_GL_CreateContext(win) : NULL;
-    if (ok && !ctx) { snprintf(g_err, sizeof g_err, "OpenGL %s: %.200s", g_es ? "ES 3" : "3.3", SDL_GetError()); ok = false; }
+#ifndef __ANDROID__
+    if (ask && ctx) {
+        char own[1100]; snprintf(own, sizeof own, "%s%s%s", base ? base : "", g_firsttest ? "erststart_" : "", g_firsttest && getenv("HG_NR") ? getenv("HG_NR") : ""); if (first && getenv("HG_PAD")) SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
+        ok = start_run(win, own, broken);
+        if (g_firsttest) {
+            int n = 0; if (getenv("HG_PAD")) for (SDL_Event e; SDL_PollEvent(&e);) n += e.type == SDL_CONTROLLERDEVICEADDED;
+            printf("Erster Start: %s, Controller fuer das Spiel: %d\n", ok ? "uebernommen" : "nichts", n); if (!(autot || test) || !ok) return !ok;                  /* else another self test goes on with these files */
+        }
+        if (!ok) { SDL_GL_DeleteContext(ctx); SDL_DestroyWindow(win); SDL_Quit(); return 0; }
+        if (first) snprintf(path, sizeof path, "%sdaten", own);
+        ok = data_init(path);
+    }
+#endif
+    if ((ok || ask) && !ctx) { snprintf(g_err, sizeof g_err, "OpenGL %s: %.200s", g_es ? "ES 3" : "3.3", SDL_GetError()); ok = false; }
     if (ok) ok = gfx_init(SDL_GL_GetProcAddress);
     if (ok) for (int i = 0; i < 2; i++) { char p[1100]; snprintf(p, sizeof p, "%s%swaffen_%s.dat", *guns ? "" : base ? base : "", guns, i ? "rechts" : "mitte"); gfx_guns(p, i); }
     W.active = who;
@@ -2024,6 +2035,8 @@ int main(int ac, char **av)
                 int i = 0;
                 while (i < 4 && s_pads[i].c) i++;
                 if (i == 4 || !(s_pads[i].c = SDL_GameControllerOpen(e.cdevice.which))) continue;
+                bool twice = false; for (int k = 0; k < 4; k++) twice |= k != i && s_pads[k].c == s_pads[i].c;          /* announced again: came back while the page of the first start was open */
+                if (twice) { SDL_GameControllerClose(s_pads[i].c); s_pads[i].c = NULL; continue; }
                 s_pads[i].ch = -1; s_pads[i].was = ~0u;
 #ifdef __ANDROID__
                 if (!autot) s_pad = true;               /* the hints name its buttons, until somebody touches the screen */

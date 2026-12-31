@@ -28,6 +28,7 @@ extern int g_lang; const char *tr(const char *de);                  /* text.c of
 
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "hiredguns", __VA_ARGS__)
 int hg_main(int ac, char **av);
+bool data_init(const char *dir); extern char g_err[256];          /* data.c */
 
 static struct android_app *A;
 static char s_dir[600], s_error[200];                            /* folder of the app, with a slash at the end */
@@ -369,45 +370,11 @@ SDL_Locale *SDL_GetPreferredLocales(void)                         /* only the fi
 }
 void SDL_free(void *p) { free(p); }
 
-/* ---------------------------------------------------------------- a page of plain text, before the game can draw anything */
-enum { TW = 640, TH = 360 };
-static void page(const char *const *l, int n, int hot)
-{
-    static uint32_t px[TW * TH]; static GLuint prog, tex; static EGLContext mine;
-    for (int i = 0; i < TW * TH; i++) px[i] = 0xFF140C06u + (i / TW % 3 == 0 ? 0x00080402u : 0);
-    for (int i = 0; i < n; i++) for (int k = 0, u = 0; tr(l[i])[u]; k++, u++) {                          /* k = place in the line, u = byte */
-        const unsigned char *t = (const unsigned char *)tr(l[i]); int c = t[u];
-        if (c == 0xC3 && t[u + 1]) {                                  /* umlauts: the letter and two dots above it */
-            c = t[++u] & ~0x20; c = c == 0x84 ? 'A' : c == 0x96 ? 'O' : c == 0x9C ? 'U' : '?';
-            for (int d = 1; d < 4; d += 2) for (int q = 0; q < 4; q++) { const int x = 30 + k * 12 + d * 2 + (q & 1), y = 24 + i * 22 - 4 + (q >> 1); if (x < TW && y < TH) px[y * TW + x] = i == hot ? 0xFF9BFFC8u : 0xFFE0D8D0u; }
-        }
-        if (c >= 'a' && c <= 'z') c -= 32;
-        if (c < 32 || c > 127) continue;
-        for (int r = 0; r < 7; r++) for (int b = 0; b < 5; b++) if (font5x7[c - 32][r] & (0x10 >> b)) for (int q = 0; q < 4; q++) { int x = 30 + k * 12 + b * 2 + (q & 1), y = 24 + i * 22 + r * 2 + (q >> 1); if (x < TW && y < TH) px[y * TW + x] = i == 0 ? 0xFF66CCFFu : i == hot ? 0xFF9BFFC8u : 0xFFE0D8D0u; }
-    }
-    if (!prog || mine != s_ctx) {
-        static const char *V = "#version 300 es\nout vec2 t; void main(){ vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1); t = vec2(p.x, 1.0 - p.y); gl_Position = vec4(p * 2.0 - 1.0, 0, 1); }";
-        static const char *F = "#version 300 es\nprecision mediump float; in vec2 t; out vec4 c; uniform sampler2D s; void main(){ c = vec4(texture(s, t).rgb, 1); }";
-        GLuint v = glCreateShader(GL_VERTEX_SHADER), f = glCreateShader(GL_FRAGMENT_SHADER);
-        glShaderSource(v, 1, &V, NULL); glCompileShader(v); glShaderSource(f, 1, &F, NULL); glCompileShader(f);
-        prog = glCreateProgram(); glAttachShader(prog, v); glAttachShader(prog, f); glLinkProgram(prog); glGenTextures(1, &tex); mine = s_ctx;
-    }
-    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TW, TH, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    float k = fminf(s_w / (float)TW, s_h / (float)TH);
-    glViewport(0, 0, s_w, s_h); glClearColor(.024f, .047f, .078f, 1); glClear(GL_COLOR_BUFFER_BIT); glViewport((int)((s_w - TW * k) / 2), (int)((s_h - TH * k) / 2), (int)(TW * k), (int)(TH * k));
-    glUseProgram(prog); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); glUseProgram(0); glBindTexture(GL_TEXTURE_2D, 0);
-    eglSwapBuffers(s_dpy, s_surf);
-}
 int SDL_ShowSimpleMessageBox(Uint32 f, const char *t, const char *m, SDL_Window *w)
 {
-    (void)f; (void)w; LOG("%s: %s", t, m);
-    if (s_pbw) return 0;
-    char a[60] = "", b[120] = ""; snprintf(a, sizeof a, "%.49s", m); if (strlen(m) > 49) snprintf(b, sizeof b, "%.49s", m + 49);
-    const char *l[] = { "SUPERHIREDGUNS", "", "DAS SPIEL KANN NICHT STARTEN:", a, b, "", "TIPPEN ODER A = SCHLIESSEN" };
-    if (!SDL_CreateWindow("", 0, 0, 0, 0, 0)) return 0;
-    for (SDL_Event e; !s_quit;) { page(l, 7, 6); pump(100); while (SDL_PollEvent(&e)) if (e.type == SDL_KEYDOWN || e.type == SDL_MOUSEBUTTONDOWN) return 0; for (int i = 0; i < 8; i++) if (s_pad[i].used && s_pad[i].key[SDL_CONTROLLER_BUTTON_A]) return 0; }
-    return 0;
+    void start_say(SDL_Window *win, const char *head, const char *text); (void)f; (void)w; LOG("%s: %s", t, m);
+    if (s_pbw || !SDL_CreateWindow("", 0, 0, 0, 0, 0)) return 0;
+    start_say(&s_window, "Das Spiel kann nicht starten.", m); return 0;
 }
 
 /* ---------------------------------------------------------------- start */
@@ -428,37 +395,25 @@ static bool asset(const char *n, const char *to)                  /* copies a fi
     AAsset_close(a);
     return ok;
 }
-static bool found(const char *fresh, const char *data)            /* looks where players put files */
+static char s_data[700], s_fresh[700];
+static bool found(void)                                           /* looks where players put files */
 {
     static const char *R[] = { "/storage/emulated/0/Download", "/storage/emulated/0/Documents", "/storage/emulated/0" }; static const int D[] = { 4, 4, 2 };
-    for (int i = 0; i < 3; i++) if (import_search(R[i], fresh, D[i]) && import_settle(fresh, data)) { LOG("game files from %s", R[i]); return true; }
+    for (int i = 0; i < 3; i++) if (import_search(R[i], s_fresh, D[i])) {
+        if (!data_init(s_fresh)) { LOG("%s: %s", R[i], g_err); import_why.broken = true; continue; }
+        if (import_settle(s_fresh, s_data)) { LOG("game files from %s", R[i]); return true; }
+    }
     return false;
 }
 static bool takeover(void)                                        /* the game files: already here, inside the app (private build), or somewhere on the device */
 {
-    char data[700], fresh[700], zip[700], msg[60] = "";
-    snprintf(data, sizeof data, "%sdaten", s_dir); snprintf(fresh, sizeof fresh, "%sdaten.neu", s_dir);
-    if (import_ok(data)) return true;
+    bool start_android(SDL_Window *win, bool (*may)(void), void (*ask)(void), bool (*find)(void), bool broken); char zip[700];
+    snprintf(s_data, sizeof s_data, "%sdaten", s_dir); snprintf(s_fresh, sizeof s_fresh, "%sdaten.neu", s_dir);
+    const bool there = import_ok(s_data); if (there && data_init(s_data)) return true;        /* there, but the game cannot read them: the page asks for others */
     snprintf(zip, sizeof zip, "%s/daten.zip", A->activity->internalDataPath);
-    if (asset("daten.zip", zip)) { bool ok = import_zip(zip, fresh) && import_settle(fresh, data); remove(zip); LOG("game files of the app: %d", ok); if (ok) return true; }
-    if (s_pbw) return mayread() && found(fresh, data);                  /* a test without a window cannot ask */
-    if (!SDL_CreateWindow("", 0, 0, 0, 0, 0)) return false;
-    bool had = false, tried = false, go = false;
-    while (!s_quit) {
-        const bool may = mayread();
-        if (may && (go || !tried || !had)) {
-            const char *w[] = { "SUPERHIREDGUNS", "", "SUCHE DIE SPIELDATEN ..." }; page(w, 3, 2);
-            if (found(fresh, data)) return true;
-            snprintf(msg, sizeof msg, "NICHTS GEFUNDEN. KOPIEREN, DANN NOCHMAL TIPPEN."); tried = true;
-        } else if (go) askread();
-        had = may; go = false;
-        const char *l[] = { "SUPERHIREDGUNS", "", "DIE APP BRAUCHT DEINE EIGENEN SPIELDATEIEN:", "DIE FÜNF DISKETTEN DES AMIGA-SPIELS (ADF)", "ODER DEN ORDNER DER INSTALLIERTEN FASSUNG,", "AUCH ALS ZIP-DATEI.", "",
-            "1. NACH DOWNLOAD ODER DOCUMENTS KOPIEREN.", may ? "2. TIPPEN ODER A: SUCHEN." : "2. TIPPEN ODER A: ZUGRIFF AUF ALLE DATEIEN", may ? "" : "   ERLAUBEN, DANN ZURÜCK ZUR APP.", "", "SIE WERDEN EINMAL IN DIE APP KOPIERT.", "", msg };
-        page(l, 14, 13); pump(100);
-        for (SDL_Event e; SDL_PollEvent(&e);) if (e.type == SDL_MOUSEBUTTONDOWN || (e.type == SDL_KEYDOWN && (e.key.keysym.sym == SDLK_RETURN || e.key.keysym.sym == SDLK_SPACE))) go = true; else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) return false;
-        static bool was; bool a = false; for (int i = 0; i < 8; i++) a |= s_pad[i].used && s_pad[i].key[SDL_CONTROLLER_BUTTON_A]; if (a && !was) go = true; was = a;
-    }
-    return false;
+    if (asset("daten.zip", zip)) { bool ok = import_zip(zip, s_fresh) && import_settle(s_fresh, s_data); remove(zip); LOG("game files of the app: %d", ok); if (ok) return true; }
+    if (s_pbw && !getenv("HG_STARTBILD")) return mayread() && found();                       /* a test without a window cannot ask */
+    return SDL_CreateWindow("", 0, 0, 0, 0, 0) && start_android(&s_window, mayread, askread, found, there);
 }
 static void *logger(void *u)                                      /* what the game prints goes to logcat and to log.txt */
 {
@@ -486,7 +441,7 @@ void android_main(struct android_app *app)
     snprintf(p, sizeof p, "%swaffen_rechts.dat", s_dir); asset("waffen_rechts.dat", p);
     if (chdir(s_dir)) LOG("chdir");
     LOG("folder %s", s_dir);
-    const bool ready = takeover(); g_lang = 1;                     /* from here on the game decides, as under Windows */
+    extern bool g_langset; const bool ready = takeover(); if (!g_langset) g_lang = 1;                     /* from here on the game decides, as under Windows */
     if (ready) { int r = hg_main(ac, av); printf("ENDE %d\n", r); }
     fflush(stdout); usleep(200000);
     ANativeActivity_finish(app->activity);

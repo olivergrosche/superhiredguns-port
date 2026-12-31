@@ -7,7 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 
-enum { QUIT = 0x100, WINDOWEVENT = 0x200, KEYDOWN = 0x300, KEYUP, MOUSEMOTION = 0x400, MOUSEBUTTONDOWN, MOUSEBUTTONUP, MOUSEWHEEL, PADADDED = 0x653, PADREMOVED };
+enum { QUIT = 0x100, WINDOWEVENT = 0x200, KEYDOWN = 0x300, KEYUP, MOUSEMOTION = 0x400, MOUSEBUTTONDOWN, MOUSEBUTTONUP, MOUSEWHEEL, PADADDED = 0x653, PADREMOVED, DROPFILE = 0x1000 };
 typedef union {                                                          /* the same as SDL_Event in android/sdl/SDL.h */
     Uint32 type;
     struct { Uint32 type; Uint8 event; } window;
@@ -17,6 +17,7 @@ typedef union {                                                          /* the 
     struct { Uint32 type; int x, y; } wheel;
     struct { Uint32 type; int which; } cdevice;
     struct { Uint32 type; int64_t fingerId; float x, y; } tfinger;
+    struct { Uint32 type; char *file; } drop;
 } Event;
 static SDL_Window *s_win;
 
@@ -92,6 +93,7 @@ void hg_GL_GetDrawableSize(SDL_Window *w, int *a, int *b) { SDL_GetWindowSizeInP
 void hg_GetWindowSize(SDL_Window *w, int *a, int *b) { SDL_GetWindowSize(w, a, b); }
 void hg_SetWindowSize(SDL_Window *w, int a, int b) { SDL_SetWindowSize(w, a, b); }
 void hg_SetWindowMinimumSize(SDL_Window *w, int a, int b) { SDL_SetWindowMinimumSize(w, a, b); }
+int hg_GetDisplayUsableBounds(int i, SDL_Rect *r) { (void)i; return SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), r) ? 0 : -1; }
 void hg_SetWindowFullscreen(SDL_Window *w, Uint32 f) { SDL_SetWindowFullscreen(w, f != 0); }
 SDL_Window *hg_GL_GetCurrentWindow(void) { return s_win; }
 SDL_Window *hg_GetKeyboardFocus(void) { return SDL_GetKeyboardFocus(); }
@@ -120,6 +122,7 @@ int hg_PollEvent(Event *o)
             if (!n) break;
             o->type = MOUSEWHEEL; o->wheel.y = n; return 1; }
         case SDL_EVENT_GAMEPAD_ADDED: case SDL_EVENT_GAMEPAD_REMOVED: o->type = e.type == SDL_EVENT_GAMEPAD_ADDED ? PADADDED : PADREMOVED; o->cdevice.which = (int)e.gdevice.which; return 1;
+        case SDL_EVENT_DROP_FILE: if (!e.drop.data) break; o->type = DROPFILE; o->drop.file = SDL_strdup(e.drop.data); return 1;
         default: break;                                                  /* fingers too: here they are those on the trackpad, which moves the mouse */
         }
     }

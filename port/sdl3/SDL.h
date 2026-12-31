@@ -51,6 +51,8 @@
 #undef SDL_GL_GetCurrentWindow
 #undef SDL_GetMouseState
 #define SDL_SetHint hg_SetHint
+#define SDL_GetDisplayUsableBounds hg_GetDisplayUsableBounds
+typedef struct { int x, y, w, h; } SDL_Rect; int hg_GetDisplayUsableBounds(int i, SDL_Rect *r);
 #define SDL_GL_SetAttribute hg_GL_SetAttribute
 #define SDL_GetWindowSize hg_GetWindowSize
 #define SDL_GL_DeleteContext hg_GL_DeleteContext

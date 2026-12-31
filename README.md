@@ -98,11 +98,14 @@ Only this version of 1993 has been tested, not the unfinished one for the CD32.
 ## Install
 
 Get the package for your system from the [latest release](https://github.com/olivergrosche/superhiredguns-port/releases/latest).
+The first start looks like this on every system; after that you never see it again.
+
+<p align="center"><img src="screenshots/first-start.webp" width="720" alt="The page of the first start: choose your files or drop them on the window"></p>
 
 <details>
 <summary><b>Windows</b></summary>
 
-Unpack the ZIP into a folder of your own and start `SuperHiredGuns.exe`. It asks for your files once and copies them into the folder `daten` next to the program.
+Unpack the ZIP into a folder of your own and start `SuperHiredGuns.exe`. At the first start it asks for your files: choose them or drop them on the window. If a disk is missing or damaged, it says which one. The files are copied once, into the folder `daten` next to the program.
 Files that already lie next to the program are found without asking. Windows may warn at the first start, because the program is not signed (*More info*, *Run anyway*).
 Needs a graphics card with OpenGL 3.3.
 
@@ -110,14 +113,14 @@ Needs a graphics card with OpenGL 3.3.
 <details>
 <summary><b>Linux</b></summary>
 
-For x86-64 with glibc 2.34 or newer (Ubuntu 22.04, Debian 12, SteamOS 3 and others). Unpack the archive into a folder of your own, start `SuperHiredGuns` and choose your files. The file dialog is the one of your desktop (portal or `zenity`);
-without one, just put the disk images next to the program. If that folder cannot be written to, everything goes to `~/.local/share/SuperHiredGuns`.
+For x86-64 with glibc 2.34 or newer (Ubuntu 22.04, Debian 12, SteamOS 3 and others). Unpack the archive into a folder of your own, start `SuperHiredGuns` and choose your files or drop them on the window. The file dialog is the one of your desktop (portal or `zenity`);
+without one, dropping them still works, or put the disk images next to the program. If that folder cannot be written to, everything goes to `~/.local/share/SuperHiredGuns`.
 
 </details>
 <details>
 <summary><b>Mac</b></summary>
 
-macOS 11 or newer, Apple and Intel. Unpack the ZIP, put `SuperHiredGuns.app` where you like, start it and choose your files. The app is not notarised, so macOS refuses the first start; allow it under *System Settings*, *Privacy & Security*, *Open Anyway*.
+macOS 11 or newer, Apple and Intel. Unpack the ZIP, put `SuperHiredGuns.app` where you like, start it and choose your files or drop them on the window. The app is not notarised, so macOS refuses the first start; allow it under *System Settings*, *Privacy & Security*, *Open Anyway*.
 Game files, saved games and settings are in `~/Library/Application Support/SuperHiredGuns`.
 
 **To play together, the app must be allowed into your network.** macOS asks when you first open or look for a network game: choose *Allow*. If it did not ask, or you said no, switch SuperHiredGuns on under *System Settings*, *Privacy & Security*, *Local Network*.
@@ -126,7 +129,7 @@ Game files, saved games and settings are in `~/Library/Application Support/Super
 <details>
 <summary><b>Android</b></summary>
 
-Android 8 or newer, 64 bit; tested on 12, 16 and 17. Install the APK and copy your files into `Download` or `Documents`. The app asks for access to your files, finds the game, and copies it once. You can take the access away again afterwards.
+Android 8 or newer, 64 bit; tested on 12, 16 and 17. Install the APK and copy your files into `Download` or `Documents`. The app asks for access to your files, finds the game, and copies it once. If a disk is missing or damaged, it says which one. You can take the access away again afterwards.
 
 </details>
 
